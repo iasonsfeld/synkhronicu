@@ -1005,7 +1005,35 @@ a.fill(0); return false;
 }
 function normal(r){ const map=new Map(), o=new Uint8Array(r.length); r.forEach((v,i)=>{ if(!map.has(v)) map.set(v,map.size); o[i]=map.get(v); }); return o; }
 function pat(l,c,r){ if(l===c&&c===r) return 0; if(l===c) return 1; if(l===r) return 2; if(c===r) return 3; return 4; }
-function ruleOf(){ let n=Math.floor(P.regel.v*1023.999), r=[]; for(let i=0;i<5;i++){ r.push(n&3); n>>=2; } return r; }
+function ruleOf(){ if(S.kart===CLV) return clavRule(); let n=Math.floor(P.regel.v*1023.999), r=[]; for(let i=0;i<5;i++){ r.push(n&3); n>>=2; } return r; }
+/* ---------- claviatur (kaehr): a morphic automaton whose rule is played on 15 keys ----------
+the five patterns of a neighbourhood — aaa aab aba abb abc — each get a result that is only defined as
+'same as one of them' or 'new'. aaa: 2 ways, aab/aba/abb: 3, abc: 4 → 2·3·3·3·4 = 216 rules, 15 keys.
+kaehr's numbering: k={1,6} l={2,7,11} m={3,8,12} n={4,9,13} o={5,10,14,15}. */
+const CLV=11;
+const CLAV={sel:[0,0,1,0,3],reset:true,row:null,step:0,next:0,slot:0,drift:0,regel:-1,
+keys:{1:[0,0],6:[0,1],2:[1,0],7:[1,1],11:[1,2],3:[2,0],8:[2,1],12:[2,2],4:[3,0],9:[3,1],13:[3,2],5:[4,0],10:[4,1],14:[4,2],15:[4,3]},
+map:[[1,3],[1,2,3],[0,1,3],[0,1,3],[0,1,2,3]], base:[2,3,3,3,4]};
+function clavRule(){ if(P.regel.v!==CLAV.regel){ CLAV.regel=P.regel.v; let n=Math.floor(P.regel.v*215.999); CLAV.sel=CLAV.base.map(b=>{ const d=n%b; n=Math.floor(n/b); return d; }); }
+return CLAV.sel.map((d,g)=>CLAV.map[g][d]); }
+function clavKey(n){ const kv=CLAV.keys[n]; if(!kv) return; CLAV.sel[kv[0]]=kv[1]; flash('claviatur '+clavName()); }
+function clavRandom(){ CLAV.sel=CLAV.base.map(b=>Math.floor(Math.random()*b)); flash('claviatur '+clavName()); }
+function clavName(){ const inv={}; for(const n in CLAV.keys){ const [g,d]=CLAV.keys[n]; inv[g+':'+d]=n; } return 'klmno'.split('').map((c,g)=>c+inv[g+':'+CLAV.sel[g]]).join(' '); }
+function clavTick(t,k){
+const len=Math.max(4,Math.min(K.cols-2,6+Math.round(P.werte.v*16))), R=Math.max(2,Math.min(8,Math.floor((K.rows-2)/2)));
+if(CLAV.reset||!CLAV.row||CLAV.row.length!==len){ CLAV.reset=false; CLAV.row=Uint8Array.from(kTri(len,k)); CLAV.slot=0; CLAV.x=Math.max(1,Math.floor((K.cols-len)/2)); CLAV.y=Math.max(1,Math.floor((K.rows-R*2)/2)+1); }
+const every=.9+Math.pow(1-P.tempo.v,2)*4;
+if(t<CLAV.next) return; CLAV.next=t+every;
+if((GEN.on||S.lfoV>.3)&&t>CLAV.drift){ CLAV.drift=t+(8+Math.random()*24)*(GEN.on?1:1.6-S.lfoV*.4); const g=Math.floor(Math.random()*5); CLAV.sel[g]=Math.floor(Math.random()*CLAV.base[g]); }
+if(CLAV.step++) CLAV.row=automatNext(CLAV.row,k);
+if(CLAV.row.every(v=>v===CLAV.row[0])&&Math.random()<.5) CLAV.row=Uint8Array.from(kTri(len,k));
+const cy=CLAV.y+CLAV.slot*2, r={cx:CLAV.x,cy,x0:CLAV.x-1,y0:cy-1,x1:CLAV.x+len,y1:cy+1};
+KM.list.forEach(m=>{ if(m.clav&&m.cy===cy) m.tHold=Math.min(m.tHold,t-.6); });
+KM.list=KM.list.filter(m=>!(m.clav&&t>m.tHold+1.2));
+const vals=[...normal(CLAV.row)].map(v=>Math.min(v,k-1)); kmStart(t,vals,false,0,r);
+const m=KM.list[KM.list.length-1]; if(m){ m.clav=true; m.tHold=Math.max(m.tWrite+.2,t+every*R-.3); }
+CLAV.slot=(CLAV.slot+1)%R;
+}
 function automatNext(row,k){
 const n=row.length, rule=ruleOf(), o=new Uint8Array(n);
 for(let i=0;i<n;i++){ const l=row[(i-1+n)%n], c=row[i], r=row[(i+1)%n]; const ch=rule[pat(l,c,r)];
@@ -1254,7 +1282,8 @@ if(P.wechsel.v>0 && t-K.lastBel>.08+Math.pow(1-P.wechsel.v,2)*8){ K.lastBel=t; K
 if(GEN.on&&FR.on&&FR.last&&FR.ent){ const key=FR.start; if(KM.lastKey!==key&&!FR.active&&FR.end&&t>FR.end+.4){ KM.lastKey=key;
 const sig=[FR.ent.head,...FR.last,FR.ent.term]; kmStart(t,[...normal(Uint8Array.from(sig.map(x=>x%250)))].map(v=>Math.min(v,k-1))); } }
 const maxN=2+Math.round(P.spuren.v*6);
-if(t>KM.next && (KM.list.length<maxN||KM.force) && !(GEN.on&&FR.on&&FR.active)){
+if(S.kart===CLV) clavTick(t,k);
+else if(t>KM.next && (KM.list.length<maxN||KM.force) && !(GEN.on&&FR.on&&FR.active)){
 const full=KM.force||Math.random()<P.durchzug.v*.6, dir=Math.random()<.6?0:1, kind=S.kmix||S.kart>=5?Math.floor(Math.random()*3):S.mode-5;
 const fk=S.kart>=5?KFORM[S.kart-5]:(!full&&!KM.force&&!KM.block&&Math.random()<(S.kart===4?.6:.42))?KFORM[Math.floor(Math.random()*KFORM.length)]:null;
 if(fk&&kmForm(t,k,fk,dir,S.kart<5?kmContent(k,5+Math.floor(Math.random()*4),kind):null)){ }
@@ -1553,8 +1582,8 @@ NK.page===0?['kontrast','keno&shy;gramme','unschär&shy;fe','rau&shy;schen','fla
 grid('lightpad · druck: stärke · gleiten / schieben: zweite größe · tief halten: fest · alt p: einlernen',EFN,4); }
 setTimeout(legend,0);
 const modesEl=$('#modes');
-const KARTEN=['trito','automat','fläche','kontextur','gemischt','ebenen','fächer','verkettung','spiegel','morphogramme','wandlung'];
-function setKart(i){ S.kart=i; S.kmix=i===4; setMode(5+(i>=4?0:i)); }
+const KARTEN=['trito','automat','fläche','kontextur','gemischt','ebenen','fächer','verkettung','spiegel','morphogramme','wandlung','claviatur'];
+function setKart(i){ S.kart=i; S.kmix=i===4; setMode(i===CLV?6:5+(i>=4?0:i)); if(i===CLV) CLAV.reset=true; }
 for(const [id,lab,key] of [['ezeile','zeile','zeile'],['enach','nachbild','nachbild']]){ const b=document.createElement('button'); b.id=id; b.textContent=lab; b.onclick=()=>{ S[key]=!S[key]; syncUI(); }; modesEl.appendChild(b); }
 function setGamut(){ try{ if('drawingBufferColorSpace' in gl){ const want='srgb'; if(gl.drawingBufferColorSpace!==want) gl.drawingBufferColorSpace=want; } }catch(e){} }
 function setMode(i){ const was=S.mode; S.mode=i; if(was!==i&&K.cols){ kReset(); } syncUI(); }
@@ -2203,6 +2232,7 @@ function lpMsg(d){ const st=d[0]&0xF0, ch=d[0]&15, a=d[1], b=d[2], key=ch+':'+a;
 if(st===0x90&&b>0){
 if(LP.learn){ if(LP.learn.map[a]==null){ LP.learn.map[a]=LP.learn.i++; flash('pad '+LP.learn.i+'/16 · '+EFN[LP.learn.i-1]); }
 if(LP.learn.i>=16){ LP.pad=LP.learn.map; LP.learn=null; try{ localStorage.setItem('sv.pads',JSON.stringify(LP.pad)); }catch(e){} flash('pads eingelernt'); } return; }
+if(S.kart===CLV){ const i=padOf(a); if(i<15) clavKey(i+1); else clavRandom(); return; }
 lpEnd(key); const i=padOf(a), T={i,p:.25+b/127*.5,gx:0,gy:0,y74:null,ch,t0:now(),deep:0};
 if(EF.latch[i]>0){ EF.latch[i]=0; T.ign=true; flash(EFN[i]+' los'); }
 else flash(EFN[i]);
@@ -2249,10 +2279,10 @@ if(!RELAIS) try{ SYNC.ch=new BroadcastChannel('sv-galerie'); }catch(e){}
 const syncSend=m=>{ if(ROLE.gal) return; const j=JSON.stringify(m);
 if(NET.ws&&NET.auth&&NET.bereit&&NET.ws.readyState===1) try{ NET.ws.send(j); }catch(e){}
 if(SYNC.ch) try{ SYNC.ch.postMessage(m); }catch(e){} };
-function syncSnap(){ const p={},s={}; for(const k in P) p[k]=P[k].b; SYNC.keys.forEach(k=>{ if(typeof S[k]!=='undefined') s[k]=S[k]; }); return {t:'zustand',p,s,gen:GEN.on,abw:SYNC.abw,ts:now()}; }
-setInterval(()=>{ if(ROLE.gal) return; const m=syncSnap(), j=JSON.stringify([m.p,m.s,m.gen,m.abw]); if(j!==SYNC.last||now()-SYNC.sent>2){ SYNC.last=j; SYNC.sent=now(); syncSend(m); } },300);
+function syncSnap(){ const p={},s={}; for(const k in P) p[k]=P[k].b; SYNC.keys.forEach(k=>{ if(typeof S[k]!=='undefined') s[k]=S[k]; }); return {t:'zustand',p,s,gen:GEN.on,abw:SYNC.abw,cl:CLAV.sel,ts:now()}; }
+setInterval(()=>{ if(ROLE.gal) return; const m=syncSnap(), j=JSON.stringify([m.p,m.s,m.gen,m.abw,m.cl]); if(j!==SYNC.last||now()-SYNC.sent>2){ SYNC.last=j; SYNC.sent=now(); syncSend(m); } },300);
 function syncRecv(m){ if(!ROLE.gal||!m) return;
-if(m.t==='zustand'){ SYNC.seen=now(); SYNC.abw=m.abw||SYNC.abw; if(SYNC.away){ SYNC.away=false; HALT.hold=false; GEN.on=false; genOff(); } for(const k in m.p) if(P[k]) setParam(k,m.p[k]); for(const k in m.s) S[k]=m.s[k]; GEN.on=!!m.gen; }
+if(m.t==='zustand'){ SYNC.seen=now(); SYNC.abw=m.abw||SYNC.abw; if(SYNC.away){ SYNC.away=false; HALT.hold=false; GEN.on=false; genOff(); } for(const k in m.p) if(P[k]) setParam(k,m.p[k]); for(const k in m.s) S[k]=m.s[k]; GEN.on=!!m.gen; if(m.cl) CLAV.sel=m.cl.slice(); if(S.kart===CLV&&S.mode!==6) setMode(6); }
 else if(m.t==='szene'){ if(m.c) SCN[m.d]=m.c; sceneLoad(m.d,true); }
 else if(m.t==='ev'||m.t==='midi'){ if(!SYNC.away&&window.svReplay) svReplay(m); }
 else if(m.t==='admin'&&!m.da) SYNC.seen=-1e9;
@@ -2270,7 +2300,7 @@ ws.onopen=()=>{ NET.ok=true; NET.wait=1000; netDot(); if(!ROLE.gal){ if(NET.pw) 
 ws.onmessage=ev=>{ let m; try{ m=JSON.parse(ev.data); }catch(e){ return; }
 if(m.t==='auth'&&!ROLE.gal){ NET.auth=!!m.ok; if(m.ok){ SYNC.last=''; flash('relais: verbunden'); } else { NET.pw=''; try{ localStorage.removeItem('sv.pw'); }catch(_){} netLogin(m.fehlt?'am relais ist kein PASSWORT hinterlegt':m.warte?'zu viele versuche · '+m.warte+' s':'passwort falsch'); } netDot(); return; }
 if(m.t==='info'){ NET.gal=m.galerien|0; netDot(); return; }
-if(m.t==='stand'&&!ROLE.gal){ const z=m.z; if(z){ for(const k in z.p) if(P[k]) setParam(k,z.p[k]); for(const k in z.s) S[k]=z.s[k]; GEN.on=!!z.gen; if(z.abw){ SYNC.abw=z.abw; try{ localStorage.setItem('sv.abw',z.abw); }catch(_){} } } NET.bereit=true; SYNC.last=''; return; }
+if(m.t==='stand'&&!ROLE.gal){ const z=m.z; if(z){ for(const k in z.p) if(P[k]) setParam(k,z.p[k]); for(const k in z.s) S[k]=z.s[k]; GEN.on=!!z.gen; if(z.cl) CLAV.sel=z.cl.slice(); if(z.abw){ SYNC.abw=z.abw; try{ localStorage.setItem('sv.abw',z.abw); }catch(_){} } } NET.bereit=true; SYNC.last=''; return; }
 syncRecv(m); };
 ws.onclose=()=>{ NET.ok=false; NET.auth=false; NET.bereit=false; netDot(); setTimeout(netConnect,NET.wait); NET.wait=Math.min(15000,NET.wait*1.7); };
 ws.onerror=()=>{ try{ ws.close(); }catch(e){} };
