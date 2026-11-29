@@ -1774,7 +1774,7 @@ st.next=t+beat*(it.first?1:.5); }
 else st.end=t+beat*8; }
 }
 }
-function tkDraw(t){ if(TK.a<.002&&TK.ta<.002){ gl.uniform4f(PO.u.uTA,0,0,0,0); return false; }
+function tkDraw(t){ if(TK.a<.002&&TK.ta<.002) return false;
 if(!TK.fb||TK.fb.w!==W||TK.fb.h!==H){ TK.fb=target(W,H,false); TK.fb.w=W; TK.fb.h=H; }
 let n=0; const I=TK.inst, put=(x,y,h,id,al,o0,o1,ch)=>{ if(n>=400) return; I.set([x,y,h,id,al,o0,o1,ch?2:0],n*8); n++; };
 if(TK.a>.002) TK.items.forEach(it=>put(it.x,it.y,it.h,it.id,TK.a,it.o0,it.o1,false));
@@ -1787,7 +1787,7 @@ gl.bindBuffer(gl.ARRAY_BUFFER,tBuf); gl.bufferData(gl.ARRAY_BUFFER,I.subarray(0,
 gl.disable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.bindVertexArray(null); }
 gl.bindFramebuffer(gl.FRAMEBUFFER,null); return true; }
 function tkUniforms(){ gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,TK.fb?TK.fb.t:SNAP.tex); gl.uniform1i(PO.u.uTk,15);
-const bh=H*.085; gl.uniform4f(PO.u.uTB,H*.045,H*.045+bh,0,0); gl.uniform4f(PO.u.uTA,TK.fb?TK.a:0,TK.fb?TK.ta:0,0,0); }
+const bh=H*.085; gl.uniform4f(PO.u.uTB,H*.045,H*.045+bh,0,0); gl.uniform4f(PO.u.uTA,TK.fb&&TK.a>.002?TK.a:0,TK.fb&&TK.ta>.002?TK.ta:0,0,0); }
 /* ---------- abdruck: one of six drawings burned over the whole image, fading over 12.7 seconds, or held ---------- */
 const AB={tex:null,img:0,a:0,held:false,rel:-1e9,dens:.8,seed:0,key:false};
 { const im=new Image(); im.onload=()=>{ AB.tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,AB.tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
