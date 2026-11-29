@@ -1575,6 +1575,7 @@ sec('schriftspuren',[['´','nachrichtenspur unten '+v(TK.on?'an':'aus')],['shift
 sec('rand',[['^','zeichenketten am rand '+v(RAND.on?'an':'aus')],['shift ^','spiegeln über die mittelachse '+v(RAND.mirror?'ja':'nein')],['alt ^ / alt shift ^','andere kette '+v(RAND.L+1)+' / größe']])+
 sec('abdruck',[['shift 9 · alt ↵','eine zeichnung brennt sich übers ganze bild · halten: sie bleibt · los: 12,7 s verblassen']])+
 sec('halten',[['shift leer','alles hält · tippen: ein takt · halten: solange gehalten']])+
+sec('claviatur · galerie',[['→ bis claviatur','lightpad: 15 pads = 15 morphogramme (aaa→a … abc→d) · pad 16 würfelt eine regel'],['F7','ohne admin: '+v(typeof SYNC!=='undefined'?SYNC.abw:'stille')]])+
 sec('gedächtnis',[['shift 6','standbild '+v(SNAP.list.length+' gehalten')],['shift 7 / 8','überlagerung / anderes bild'],['alt 1–0','szene · shift: halten']])+
 sec('hand',[['links ziehen','spur aus zeichen · shift: größe · alt: streuung · ctrl: dauer'],['mitte','zeichen greifen und verschieben'],['doppelklick / alt leer','kreis aus zeichen'],['rad','nur um den zeiger: größe · shift vierteldrehung · alt stärke · ctrl dauer · alt shift fein'],['zwei finger','größe · tempo · streuung'],['rechts halten','wolken nur an der hand · rad: weite · shift rad: wie weit zurück'],['alt z / alt a','zeiger '+v(ZG.img?'im bild':'über dem bild')+' / schwillt '+v(S.swell?'ab und zu':'nie')],['alt o · tab · esc','hinweise · vollbild · diese tafel']])+
 grid('nanoKONTROL2 · seite '+(NK.page+1)+' '+pg+' · cycle wechselt · marker set halten: fein',
@@ -1998,7 +1999,7 @@ const c=e.code, b=e.shiftKey?-1:1, cy=(v,n)=>(v+b+n)%n;
 if(c==='KeyD'){ e.preventDefault(); S.dly=cy(S.dly,4); flash('delay '+DLY[S.dly]); }
 else if(c==='KeyR'){ e.preventDefault(); S.rev=cy(S.rev,4); flash('hall '+REV[S.rev]); }
 else if(c==='KeyG'){ e.preventDefault(); if(e.shiftKey){ WK.freeze=!WK.freeze; flash(WK.freeze?'wolken gefroren':'wolken fließen'); } else wkStep((S.grn+1)%4); }
-else if(c==='KeyL'){ e.preventDefault(); S.lfoV=null; if(e.shiftKey){ S.lfoR=(S.lfoR+1)%3; flash('lfo '+LFOR[S.lfoR]); } else { S.lfo=(S.lfo+1)%4; flash('lfo '+LFON[S.lfo]); } }
+else if(c==='KeyL'){ e.preventDefault(); S.lfoV=null; if(e.shiftKey){ S.lfoR=(S.lfoR+1)%3; flash('lfo tempo '+LFOR[S.lfoR]); } else { S.lfo=(S.lfo+1)%4; flash('lfo stärke '+LFON[S.lfo]); } }
 else if(c==='KeyB'){ e.preventDefault(); S.lebV=null; S.leb=cy(S.leb,4); flash('zeichen '+LEBN[S.leb]); }
 else if(c==='KeyX'){ e.preventDefault(); S.dly=S.rev=S.grn=0; flash('organismik aus'); }
 else if(c==='KeyH'){ e.preventDefault(); setHell(S.hell+(e.shiftKey?-.025:.025)); }
@@ -2030,7 +2031,7 @@ if(k.length===1&&KEYS.includes(k.toLowerCase())){ e.preventDefault(); txType(k.t
 if(k===' '){ e.preventDefault(); txSpace(); return; }
 if(k==='Backspace'){ e.preventDefault(); if(e.shiftKey) imprintClear(); else txBack(); return; }
 if(k==='+'||(k==='='&&e.code==='Equal')){ e.preventDefault(); tap(); return; }
-if(k==='-'||k==='_'){ e.preventDefault(); TAP.length=0; setBpm(120); S_BO.o=0; flash('120 bpm'); return; }
+if(k==='-'||k==='_'){ e.preventDefault(); TAP.length=0; setBpm(120); S_BO.o=0; return; }
 if(k==='Enter'){ e.preventDefault(); if(e.shiftKey) imprint(); else txSend(); return; }
 const t=now(), sh=e.shiftKey, dg=e.code&&e.code.startsWith('Digit')?e.code.slice(5):null;
 if(sh&&(k==='ArrowUp'||k==='ArrowDown')){ e.preventDefault(); setParam('groesse',P.groesse.v+(k==='ArrowUp'?.08:-.08)); flash('größe '+Math.round(P.groesse.v*100)); return; }
@@ -2182,7 +2183,7 @@ if(cc===61){ if(press) haltDown(); else haltUp(); return; }
 if(cc===36){ nkLed(cc,on); if(press){ NK.mf=S.flkV; S.flkV=2.6; flash('flackerstoß'); } else S.flkV=NK.mf??null; return; }
 if(cc===37){ nkLed(cc,on); if(press){ NK.ms=[S.fbm,S.fbAmt]; if(!S.fbm) S.fbm=NK.lastFbm||1; S.fbAmt=.97; flash('stau: '+FBM[S.fbm]); } else if(NK.ms){ [S.fbm,S.fbAmt]=NK.ms; NK.ms=null; } return; }
 if(cc===42){ if(press){ NK.stop=setTimeout(()=>{ NK.stop=null; S.dly=S.rev=S.grn=0; if(S.fbm) NK.lastFbm=S.fbm; S.fbm=0; S.flkV=null; S.flk=0; S.rstV=null; flash('ruhe'); nkLeds(); },900); }
-else if(NK.stop){ clearTimeout(NK.stop); NK.stop=null; TAP.length=0; setBpm(120); S_BO.o=0; flash('120 bpm'); } return; }
+else if(NK.stop){ clearTimeout(NK.stop); NK.stop=null; TAP.length=0; setBpm(120); S_BO.o=0; } return; }
 if(!press) return;
 if(cc===48){ $('#gen').onclick(); flash(GEN.on?'generativ':'gespielt'); }
 else if(cc===64){ $('#genfr').onclick(); if(FR.on&&!GEN.on) $('#gen').onclick(); flash(FR.on?'fremd spricht':'fremd schweigt'); }
@@ -2192,7 +2193,7 @@ else if(cc===65){ $('#bel').onclick(); flash('neue belegung'); }
 else if(cc===50){ if(HOLD.latch) holdEnd(); else { holdStart(); HOLD.latch=true; flash('subliminal bleibt'); } }
 else if(cc===66){ $('#gendram').onclick(); flash(GEN.dram?'dramaturgie':'ohne dramaturgie'); }
 else if(cc===35){ S.ni=(S.ni+1)%NI.length; flash('in den zeichen: '+NI[S.ni]); }
-else if(cc===62){ S.lfoR=(S.lfoR+1)%3; flash('lfo '+LFOR[S.lfoR]); }
+else if(cc===62){ S.lfoR=(S.lfoR+1)%3; flash('lfo tempo '+LFOR[S.lfoR]); }
 else if(cc===67){ const b=1; S.gm=((S.gm||0)+b+GM.length)%GM.length; S.gmNext=now()+12+Math.pow(1-P.grundwechsel.v,2)*150; flash('grund: '+GM[S.gm]); }
 else if(cc===52){ if(S.ord===6) S.ord=NK.ordPrev??0; else { NK.ordPrev=S.ord; S.ord=6; } flash('vorn → hinten: '+ORDN[S.ord]); }
 else if(cc===68){ $('#enach').onclick(); flash(S.nachbild?'nachbild':'kein nachbild'); }
