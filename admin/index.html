@@ -2302,7 +2302,7 @@ const ROLE={replay:false,gal:!(/\/admin\/?$/.test(location.pathname)||new URLSea
 if(ROLE.gal){ const st=document.createElement('style'); st.textContent='#panel,#keys,#hint{display:none!important} html,body,canvas{cursor:none!important}'; document.head.appendChild(st); }
 if(ROLE.gal){
 ['keydown','keyup','pointerdown','pointermove','pointerup','pointercancel','wheel','contextmenu','dblclick','lostpointercapture'].forEach(ty=>
-addEventListener(ty,e=>{ if(ROLE.replay) return; if(e.target&&e.target.id==='vb') return; e.stopImmediatePropagation(); e.stopPropagation(); if(ty==='wheel'||ty==='contextmenu') e.preventDefault(); },true));
+addEventListener(ty,e=>{ if(ROLE.replay) return; if(e.target&&e.target.id==='vb') return; if(ty==='pointerdown'&&typeof VB!=='undefined'&&VB.soll===true&&!document.fullscreenElement) galVollbild(true); e.stopImmediatePropagation(); e.stopPropagation(); if(ty==='wheel'||ty==='contextmenu') e.preventDefault(); },true));
 }
 const wall=()=>performance.now()/1000;
 const SYNC={ch:null,seen:-1e9,away:null,abw:(()=>{ try{ return localStorage.getItem('sv.abw')==='generativ'?'generativ':'stille'; }catch(e){ return 'stille'; } })(),last:'',sent:0,keys:['poi','farb','kon','rstV','flkV','lebV','lfoV','fbAmt','blur','edge','naF','hof','qc','kz','crush','fbm','dly','rev','grn','kart','kw']};
@@ -2317,6 +2317,7 @@ setInterval(()=>{ if(ROLE.gal) return; const m=syncSnap(), j=JSON.stringify([m.p
 function syncRecv(m){ if(!ROLE.gal||!m) return;
 if(m.t==='zustand'){ SYNC.seen=wall(); SYNC.abw=m.abw||SYNC.abw; if(SYNC.away!==false){ SYNC.away=false; SYNC.quiet=false; GEN.on=false; genOff(); } for(const k in m.p) if(P[k]&&Number.isFinite(m.p[k])&&Math.abs(P[k].b-m.p[k])>1e-6) setParam(k,m.p[k]); for(const k in m.s) S[k]=m.s[k]; GEN.on=!!m.gen; if(m.cl) CLAV.sel=m.cl.slice(); if(S.kart===CLV&&S.mode!==6) setMode(6); }
 else if(m.t==='szene'){ if(m.c) SCN[m.d]=m.c; sceneLoad(m.d,true); }
+else if(m.t==='vollbild') galVollbild(!!m.an);
 else if(m.t==='ev'||m.t==='midi'){ if(!SYNC.away&&window.svReplay) svReplay(m); }
 else if(m.t==='admin'&&!m.da) SYNC.seen=-1e9;
 }
@@ -2345,7 +2346,7 @@ setInterval(()=>{ if(!ROLE.gal) return; const away=wall()-SYNC.seen>6; if(away!=
 if(!ROLE.gal){
 let lastMove=0; const mods=e=>({sh:e.shiftKey,al:e.altKey,ct:e.ctrlKey,me:e.metaKey});
 const send=m=>{ if(NET.auth&&NET.bereit) syncSend(m); };
-['keydown','keyup'].forEach(ty=>addEventListener(ty,e=>{ if(e.target&&e.target.tagName==='INPUT') return; if(e.code==='F7') return;
+['keydown','keyup'].forEach(ty=>addEventListener(ty,e=>{ if(e.target&&e.target.tagName==='INPUT') return; if(e.code==='F7'||e.code==='F8'||e.key==='Tab') return;
 send({t:'ev',ty,key:e.key,code:e.code,rep:e.repeat,...mods(e)}); },true));
 ['pointerdown','pointermove','pointerup','pointercancel','dblclick','contextmenu'].forEach(ty=>addEventListener(ty,e=>{
 if(e.target!==cv) return; if(ty==='pointermove'){ const t=performance.now(); if(t-lastMove<33) return; lastMove=t; }
@@ -2382,6 +2383,14 @@ const zeig=()=>{ if(document.fullscreenElement) return; vb.classList.add('zeig')
 addEventListener('pointermove',zeig,{capture:true,passive:true}); addEventListener('pointerdown',zeig,{capture:true,passive:true});
 vb.addEventListener('click',e=>{ e.stopPropagation(); const d=document.documentElement; try{ document.fullscreenElement?document.exitFullscreen():(d.requestFullscreen||d.webkitRequestFullscreen).call(d); }catch(_){} });
 vb.addEventListener('pointerdown',e=>e.stopPropagation()); zeig(); }
+/* ---------- vollbild aus der ferne: tab im admin schaltet das eigene bild und alle galerien ----------
+ein browser lässt vollbild nur nach einer berührung zu: geht es nicht sofort, kommt es mit der nächsten berührung am ort.
+im kiosk-modus (GALERIE.md) ist die galerie ohnehin immer vollbild. */
+const VB={soll:null};
+function galVollbild(an){ VB.soll=an; const d=document.documentElement;
+try{ if(an&&!document.fullscreenElement){ const r=(d.requestFullscreen||d.webkitRequestFullscreen).call(d); if(r&&r.catch) r.catch(()=>{}); }
+else if(!an&&document.fullscreenElement) document.exitFullscreen(); }catch(e){} }
+if(!ROLE.gal) document.addEventListener('fullscreenchange',()=>{ if(NET.auth&&NET.bereit||SYNC.ch) syncSend({t:'vollbild',an:!!document.fullscreenElement}); });
 </script>
 </body>
 </html>
