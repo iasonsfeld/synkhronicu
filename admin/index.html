@@ -208,7 +208,7 @@ opts[Math.floor(Math.random()*opts.length)](); syncUI();
 function genOff(){ for(const k in P){ P[k].v=P[k].b; sliders[k].value=P[k].v; } GEN.segs={}; }
 const isK=()=>S.mode>=5&&S.mode<=8;
 const MODES=['zeichen','lampe','zeile','nachbild','subpixel','trito','automat','fläche','kontextur'];
-const RST=[.03,.07,.14,.26], NA=['pixel','korn','funken','flimmern','schnee','starr'], NI=['je zeichen','gegen','klar','dicht'];
+const RST=[.03,.07,.14,.26], NA=['sensor','toner','ausfall','zeilen','raster','starr'], NI=['je zeichen','gegen','klar','dicht'];
 const FLK=[0,.5,1,1.8], RIP=[];
 const FBM=['aus','stufen','bluten','selbst','verrotten','nachhall','verschieden','kaskade','einbrennen','kontexturen'];
 const ORD=['skg','sgk','ksg','kgs','gsk','gks'], ORDN=['schrift · kenogramme · große','schrift · große · kenogramme','kenogramme · schrift · große','kenogramme · große · schrift','große · schrift · kenogramme','große · kenogramme · schrift','durchdringen'];
@@ -432,13 +432,20 @@ uniform int uNach, uPhaseA, uFrame, uHold, uArt, uKorn, uGM, uAtC, uAtN; uniform
 out vec4 o;
 float h(vec2 p,float k){ p=fract((p+k*17.31)*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float hs(uvec2 p, uint k){ uint v=p.x*1973u+p.y*9277u+k*26699u+0x68e31da4u; v^=v>>16; v*=0x7feb352du; v^=v>>15; v*=0x846ca68bu; v^=v>>16; return float(v&0xffffffu)/16777216.; }
+float bay4(uvec2 q){ uint x=q.x&3u, y=q.y&3u; uint v=((x^y)&1u)<<3|(y&1u)<<2|((x^y)&2u)|(y>>1&1u); return (float(v)+.5)/16.; }
 float nz(int ty, vec2 f, float id){
 uint fr=uint(uFrame), sd=uint(id*997.)*131u; uvec2 q=uvec2(f);
-if(ty==0) return step(.5,hs(q,fr+sd));
-if(ty==1) return step(.5,hs(q/2u,fr/2u+sd));
-if(ty==2) return step(.93,hs(q,fr+sd));
-if(ty==3){ uint ph=uint(hs(q,sd+7u)*9.); return step(.5,hs(q,(fr+ph)/9u+sd)); }
-if(ty==4) return floor(hs(q,fr+sd)*4.)/(id>0.?3.:6.);
+if(ty==0){ float col=(hs(uvec2(q.x,7u),sd+41u)-.5)*.16, row=(hs(uvec2(q.y,9u),sd+43u)-.5)*.06;
+return step(.5+col+row,hs(q,fr+sd)); }
+if(ty==1){ uvec2 c=q/3u; float dense=step(.62,hs(c,fr/3u+sd+5u));
+return step(mix(.82,.28,dense),hs(q,fr+sd)); }
+if(ty==2){ uint L=4u+uint(hs(uvec2(q.y,3u),fr/4u+sd)*36.), ox=uint(hs(uvec2(q.y,5u),fr+sd)*64.);
+return step(.955,hs(uvec2((q.x+ox)/L,q.y),fr+sd)); }
+if(ty==3){ float r=hs(uvec2(1u,q.y),fr/2u+sd), j=hs(uvec2(2u,q.y/3u),fr+sd);
+return step(.5,hs(q+uvec2(uint(j*5.),0u),fr+sd)*.62+r*.38); }
+if(ty==4){ float v=hs(q/5u,fr/6u+sd)*.7+hs(q/17u,fr/11u+sd+9u)*.3;
+return step(bay4(q),v)*(id>0.?1.:.5); }
+if(ty==6){ uint ph=uint(hs(q,sd+7u)*9.); return step(.5,hs(q,(fr+ph)/9u+sd)); }
 return step(.5,hs(q,uint(uTo*.6)+sd));
 }
 float nIn, nOut, aIn;
@@ -448,7 +455,7 @@ nOut=uRausch>0.?(uNaF>0.?mix(nz(uNa,f,0.),nz(min(uNa+1,5),f,0.),uNaF):nz(uNa,f,0
 aIn=cov; nIn=0.;
 if(cov<=.01) return;
 int ty;
-if(id>.95) ty=3;
+if(id>.95) ty=6;
 else if(uNi==0) ty=int(fract(id*7.31)*6.);
 else if(uNi==1) ty=uNa==5?0:5;
 else if(uNi==2) { aIn=0.; return; }
@@ -516,13 +523,17 @@ return tvn(r*vec2(1./l,1./w)+vec2(sd*17.3,sd*5.1)); }
 float erased(vec2 p, float w, float l){ float t=uTo*.006;
 float h=max(max(hatch(p,.42+t,w,l,1.),hatch(p,1.93-t*.7,w,l*.8,2.)),hatch(p,2.71+t*.4,w*1.3,l*1.2,3.));
 return smoothstep(.55,.95,h); }
+float grainMS(uvec2 q, float rate, uint sd){ uvec2 o2=uvec2(hs(uvec2(sd,1u),3u)*2.), o3=uvec2(hs(uvec2(sd,2u),5u)*3.);
+float a=tw(q,rate,sd), b=tw((q+o2)/2u,rate*.7,sd+101u), c=tw((q+o3)/3u,rate*.5,sd+203u);
+float cl=smoothstep(.35,.75,c);
+return mix(a*.6+b*.4, (max(a,b)-.17)*.7+c*.3+.05, cl*.6); }
 float swGround(vec2 p){
 uvec2 q=uvec2(p);
-if(uGM==1){ float g=tw(q/3u,.35,11u); return g*.78+erased(p,3.2,34.)*.22; }
-if(uGM==2){ float g=tw(q,.8,17u); return g*.66+erased(p,1.3,30.)*erased(p*.37+91.,6.,40.)*.34+erased(p,1.1,18.)*.12; }
+if(uGM==1){ float g=tw(q/3u,.35,11u); return g*.78+erased(p,3.2,34.)*.22+.23; }
+if(uGM==2){ float g=grainMS(q,.8,17u); return g*.66+erased(p,1.3,30.)*erased(p*.37+91.,6.,40.)*.34+erased(p,1.1,18.)*.12+.28; }
 if(uGM==3){ vec2 w=(vec2(tvn(p*.003+uTo*.05),tvn(p*.003-uTo*.04+7.))-.5)*160.;
-float g=tw(uvec2(p+w+4096.),.6,23u); return g*.72+erased(p+w,1.8,26.)*.28; }
-float g=tw(q,.7,5u); return g*.8+erased(p,1.4,22.)*.2;
+float g=grainMS(uvec2(p+w+4096.),.6,23u); return g*.72+erased(p+w,1.8,26.)*.28+.24; }
+float g=grainMS(q,.7,5u); return g*.8+erased(p,1.4,22.)*.2+.22;
 }
 vec3 fbAt(vec2 q){ return texture(uFb,q/uRes2).rgb; }
 float fbL(vec2 q){ return dot(fbAt(q),vec3(.333)); }
