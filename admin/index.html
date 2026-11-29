@@ -442,7 +442,7 @@ vec4 wv=uWin[i], w2=uWin2[i]; vec2 wc=wv.xy+wv.zw*.5, wd=f-wc; wd-=uRes*floor(wd
 if(i==0&&uRest.w>.001&&w2.y<=.001){
 vec2 q0=wq; float ink0=0.;
 if(all(greaterThanEqual(q0,vec2(0.)))&&all(lessThanEqual(q0,vec2(1.)))){ int id0=int(w2.x); vec2 c0=vec2(float(id0%uICols),float(id0/uICols));
-ink0=texture(uImgA,(c0+vec2(q0.x,1.-q0.y))*vec2(${IMETA.cw}.,${IMETA.ch}.)/uIA).r; }
+ink0=texture(uImgA,(c0+clamp(vec2(q0.x,1.-q0.y),vec2(1.5/${IMETA.cw}.),vec2(1.-1.5/${IMETA.cw}.)))*vec2(${IMETA.cw}.,${IMETA.ch}.)/uIA).r*smoothstep(0.,.16,min(min(q0.x,1.-q0.x),min(q0.y,1.-q0.y))); }
 float stir=uRest.z*exp(-length(f-uRest.xy)/(min(uRes.x,uRes.y)*.18));
 uvec2 p0=uvec2(f); uint h0=p0.x*2971u+p0.y*7177u+uint(uFrW)*15731u; h0^=h0>>16; h0*=0x7feb352du; h0^=h0>>15; h0*=0x846ca68bu; h0^=h0>>16;
 float n0=float(h0&0xffffffu)/16777216.;
@@ -455,11 +455,12 @@ uvec2 pp=uvec2(f); uint hv=pp.x*1973u+pp.y*9277u+uint(uFrW)*26699u+uint(w2.z)*79
 float n=float(hv&0xffffffu)/16777216.;
 float bg=step(.5,n)*uWR;
 int id=int(w2.x); vec2 cell=vec2(float(id%uICols),float(id/uICols));
-vec2 iq=vec2(q.x,1.-q.y);
+vec2 iq=clamp(vec2(q.x,1.-q.y),vec2(1.5/${IMETA.cw}.),vec2(1.-1.5/${IMETA.cw}.));
+float fe=smoothstep(0.,.16,min(min(q.x,1.-q.x),min(q.y,1.-q.y)));
 float ink=texture(uImgA,(cell+iq)*vec2(${IMETA.cw}.,${IMETA.ch}.)/uIA).r;
 float edge=(q.x<uWK||q.y<uWK||q.x>1.-uWK||q.y>1.-uWK)?.55:0.;
-float v=ink*1.1*uPfw;
-float e=w2.y;
+float v=ink*1.1*uPfw*step(n*.98,fe);
+float e=w2.y; ink*=step(n*.98,fe);
 Wl=max(Wl,vec3(v*e)); Cc*=1.-e*ink; A=max(A,ink*e);
 }
 vec3 prior=texelFetch(uPrev,ivec2(f),0).rgb;
