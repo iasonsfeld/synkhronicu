@@ -1368,7 +1368,7 @@ const ty=v.typed?.35:1, A=amp*ty, rr=Math.max(-.29,Math.min(.29,o.r*.11*Math.min
 const L_=LFO.v.a*Math.cos(o.ph)+LFO.v.d*Math.sin(o.ph+1.1)+LFO.v.b*.5*Math.sin(o.ph*2.3), qT=((Math.round(L_*1.6)%4)+4)%4;
 const tgt=(qT+(v.lq||0))*Math.PI/2, cur=o.qa||0, dA=Math.atan2(Math.sin(tgt-cur),Math.cos(tgt-cur)); o.qa=cur+dA*Math.min(1,dtm*7);
 const ang=o.qa+rr, q=Math.round(ang/(Math.PI/2)), fr=Math.max(-.79,Math.min(.79,ang-q*Math.PI/2));
-bufV.set([v.idx*4+((q%4)+4)%4+.5+fr/1.6,v.vel,v.x+o.x*A,v.y+o.y*A],i*4);
+bufV.set([v.idx*4+.5,v.vel,v.x+o.x*A,v.y+o.y*A],i*4);
 bufW.set([v.tr==null?Math.max(0,Math.min(1,(t-v.t0)/(v.at||at))):(v.releaseAt??1), v.tr==null?0:Math.min(1,(t-v.tr)/(v.rt||rt)), v.ang, (v.typed?-v.sc:v.sc)*sF*(v.ls=(v.ls||1)+((v.lsT||1)-(v.ls||1))*Math.min(1,dtm*6))],i*4);
 });
 if(IMPF){ gl.bindFramebuffer(gl.FRAMEBUFFER,IMPF.fb); gl.viewport(0,0,W,H); gl.enable(gl.BLEND);
@@ -1940,14 +1940,12 @@ if(WK.hand){ if(e.shiftKey){ WK.hd=clamp01(WK.hd-dir*.04); flash('hand: '+(WK.hd
 else { WK.hr=Math.max(.05,Math.min(.6,WK.hr-dir*.02)); flash('hand: weite '+Math.round(WK.hr*100)); } return; }
 const {x,y}=pointOf(e), R0=Math.min(W,H)*(.16+P.groesse.v*.6); let n=0;
 const fine=e.altKey&&e.shiftKey?.25:1;
-if(e.shiftKey&&!e.altKey&&!LOCQ.cool) LOCQ.cool=setTimeout(()=>LOCQ.cool=0,140);
-else if(e.shiftKey&&!e.altKey) return;
 for(const v of voices){ if(v.tr!=null) continue; const d=Math.hypot(v.x-x,v.y-y); if(d>R0) continue; const w=Math.cos(d/R0*Math.PI/2)**2; n++;
-if(e.shiftKey&&!e.altKey){ if(w>.25) v.lq=((v.lq||0)-dir+4)%4; }
+if(false){}
 else if(e.altKey&&!e.shiftKey){ v.vel=Math.max(.08,Math.min(1.4,v.vel*Math.exp(-dir*w*.1))); }
 else if(e.ctrlKey){ if(v.holdUntil) v.holdUntil+=(-dir)*w*.6; if(v.free) v.free.life=Math.max(.5,v.free.life-dir*w*.8); }
 else v.lsT=Math.max(.3,Math.min(3,(v.lsT||1)*Math.exp(-dir*w*.09*fine))); }
-flash(n?(e.shiftKey&&!e.altKey?'hier: vierteldrehung':e.ctrlKey?'hier: dauer':e.altKey&&!e.shiftKey?'hier: stärke':'hier: größe')+' · '+n:'hier ist nichts');
+flash(n?(e.ctrlKey?'hier: dauer':e.altKey&&!e.shiftKey?'hier: stärke':'hier: größe')+' · '+n:'hier ist nichts');
 },{passive:false});
 const LOCQ={cool:0};
 setTimeout(()=>$('#hint').style.opacity=0,8000);
