@@ -1318,7 +1318,7 @@ const HALT={hold:false,until:0,down:0};
 function haltDown(){ if(HALT.hold) return; HALT.hold=true; HALT.down=performance.now(); flash('halten'); }
 function haltUp(){ if(!HALT.hold) return; HALT.hold=false; if(performance.now()-HALT.down<260) HALT.until=performance.now()+60000/bpm()*4; }
 function loop(){
-requestAnimationFrame(loop);
+requestAnimationFrame(loop); WD.f=performance.now();
 const pn=performance.now(), fps=15+Math.round(P.bildrate.v*45);
 if(pn-lastFrameP<1000/fps-2) return; lastFrameP=pn;
 if(HALT.hold||performance.now()<HALT.until) return;
@@ -2274,7 +2274,8 @@ if(ROLE.gal){
 ['keydown','keyup','pointerdown','pointermove','pointerup','pointercancel','wheel','contextmenu','dblclick','lostpointercapture'].forEach(ty=>
 addEventListener(ty,e=>{ if(ROLE.replay) return; e.stopImmediatePropagation(); e.stopPropagation(); if(ty==='wheel'||ty==='contextmenu') e.preventDefault(); },true));
 }
-const SYNC={ch:null,seen:-1e9,away:true,abw:(()=>{ try{ return localStorage.getItem('sv.abw')==='generativ'?'generativ':'stille'; }catch(e){ return 'stille'; } })(),last:'',sent:0,keys:['farb','kon','rstV','flkV','lebV','lfoV','fbAmt','blur','edge','naF','hof','qc','kz','crush','fbm','dly','rev','grn','kart','kw']};
+const wall=()=>performance.now()/1000;
+const SYNC={ch:null,seen:-1e9,away:null,abw:(()=>{ try{ return localStorage.getItem('sv.abw')==='generativ'?'generativ':'stille'; }catch(e){ return 'stille'; } })(),last:'',sent:0,keys:['farb','kon','rstV','flkV','lebV','lfoV','fbAmt','blur','edge','naF','hof','qc','kz','crush','fbm','dly','rev','grn','kart','kw']};
 const RELAIS=new URLSearchParams(location.search).get('relais')||'wss://synkhronicu.synkhronicu.workers.dev/ws';   // nach dem hochladen des workers hier die adresse eintragen: 'wss://sv-relais.<name>.workers.dev/ws'
 const NET={ws:null,ok:false,auth:false,bereit:false,gal:0,wait:1000,pw:(()=>{ try{ return localStorage.getItem('sv.pw')||''; }catch(e){ return ''; } })()};
 if(!RELAIS) try{ SYNC.ch=new BroadcastChannel('sv-galerie'); }catch(e){}
@@ -2282,9 +2283,9 @@ const syncSend=m=>{ if(ROLE.gal) return; const j=JSON.stringify(m);
 if(NET.ws&&NET.auth&&NET.bereit&&NET.ws.readyState===1) try{ NET.ws.send(j); }catch(e){}
 if(SYNC.ch) try{ SYNC.ch.postMessage(m); }catch(e){} };
 function syncSnap(){ const p={},s={}; for(const k in P) p[k]=P[k].b; SYNC.keys.forEach(k=>{ if(typeof S[k]!=='undefined') s[k]=S[k]; }); return {t:'zustand',p,s,gen:GEN.on,abw:SYNC.abw,cl:CLAV.sel,ts:now()}; }
-setInterval(()=>{ if(ROLE.gal) return; const m=syncSnap(), j=JSON.stringify([m.p,m.s,m.gen,m.abw,m.cl]); if(j!==SYNC.last||now()-SYNC.sent>2){ SYNC.last=j; SYNC.sent=now(); syncSend(m); } },300);
+setInterval(()=>{ if(ROLE.gal) return; const m=syncSnap(), j=JSON.stringify([m.p,m.s,m.gen,m.abw,m.cl]); if(j!==SYNC.last||wall()-SYNC.sent>2){ SYNC.last=j; SYNC.sent=wall(); syncSend(m); } },300);
 function syncRecv(m){ if(!ROLE.gal||!m) return;
-if(m.t==='zustand'){ SYNC.seen=now(); SYNC.abw=m.abw||SYNC.abw; if(SYNC.away){ SYNC.away=false; HALT.hold=false; GEN.on=false; genOff(); } for(const k in m.p) if(P[k]) setParam(k,m.p[k]); for(const k in m.s) S[k]=m.s[k]; GEN.on=!!m.gen; if(m.cl) CLAV.sel=m.cl.slice(); if(S.kart===CLV&&S.mode!==6) setMode(6); }
+if(m.t==='zustand'){ SYNC.seen=wall(); SYNC.abw=m.abw||SYNC.abw; if(SYNC.away!==false){ SYNC.away=false; HALT.hold=false; GEN.on=false; genOff(); } for(const k in m.p) if(P[k]) setParam(k,m.p[k]); for(const k in m.s) S[k]=m.s[k]; GEN.on=!!m.gen; if(m.cl) CLAV.sel=m.cl.slice(); if(S.kart===CLV&&S.mode!==6) setMode(6); }
 else if(m.t==='szene'){ if(m.c) SCN[m.d]=m.c; sceneLoad(m.d,true); }
 else if(m.t==='ev'||m.t==='midi'){ if(!SYNC.away&&window.svReplay) svReplay(m); }
 else if(m.t==='admin'&&!m.da) SYNC.seen=-1e9;
@@ -2308,7 +2309,7 @@ ws.onclose=()=>{ NET.ok=false; NET.auth=false; NET.bereit=false; netDot(); setTi
 ws.onerror=()=>{ try{ ws.close(); }catch(e){} };
 }
 if(RELAIS){ if(!ROLE.gal){ const d=document.createElement('div'); d.id='netdot'; d.style.cssText='position:fixed;top:8px;right:8px;min-width:8px;height:8px;border-radius:5px;z-index:98;font:9px/8px ui-monospace,monospace;color:#0b0d12;text-align:center;padding:0 2px;opacity:.75'; document.body.appendChild(d); netDot(); } netConnect(); }
-setInterval(()=>{ if(!ROLE.gal) return; const away=now()-SYNC.seen>6; if(away!==SYNC.away){ SYNC.away=away; if(away){ if(SYNC.abw==='generativ'){ HALT.hold=false; GEN.on=true; } else { GEN.on=false; HALT.hold=true; } } else { HALT.hold=false; GEN.on=false; genOff(); } } },500);
+setInterval(()=>{ if(!ROLE.gal) return; const away=wall()-SYNC.seen>6; if(away!==SYNC.away){ SYNC.away=away; if(away){ if(SYNC.abw==='generativ'){ HALT.hold=false; GEN.on=true; } else { GEN.on=false; HALT.hold=true; } } else { HALT.hold=false; GEN.on=false; genOff(); } } },500);
 { const _sl=sceneLoad; sceneLoad=function(d,fern){ _sl(d); if(!fern) syncSend({t:'szene',d,c:SCN[d]}); }; }
 /* ---------- spiegel: das spiel des admins (tasten, zeiger, rad, midi) läuft in der galerie mit ---------- */
 if(!ROLE.gal){
@@ -2332,6 +2333,18 @@ if(m.ty==='wheel'){ cv.dispatchEvent(new WheelEvent('wheel',{...p,deltaX:m.dx,de
 if(m.ty==='dblclick'||m.ty==='contextmenu'){ cv.dispatchEvent(new MouseEvent(m.ty,{...p,button:m.b,buttons:m.bs})); return; }
 cv.dispatchEvent(new PointerEvent(m.ty,{...p,button:m.b,buttons:m.bs,pointerId:m.id+1000,pointerType:m.pt,isPrimary:true}));
 }catch(e){} finally{ ROLE.replay=false; } };
+}
+/* ---------- betrieb: die galerie läuft tage allein — sie hält den bildschirm wach und fängt sich selbst ---------- */
+const WD={f:performance.now(),err:[],boot:Date.now()};
+function svNeustart(grund){ try{ sessionStorage.setItem('sv.neustart',grund+' · '+new Date().toISOString()); }catch(e){} location.reload(); }
+if(ROLE.gal){
+let lock=null; const wach=async()=>{ try{ if(document.visibilityState==='visible'&&navigator.wakeLock) lock=await navigator.wakeLock.request('screen'); }catch(e){} };
+wach(); document.addEventListener('visibilitychange',wach); setInterval(()=>{ if(!lock||lock.released) wach(); },60000);
+const tot=e=>{ WD.err.push(Date.now()); WD.err=WD.err.filter(x=>Date.now()-x<60000); if(WD.err.length>=20) svNeustart('fehler'); };
+addEventListener('error',tot); addEventListener('unhandledrejection',tot);
+cv.addEventListener('webglcontextlost',e=>{ e.preventDefault(); setTimeout(()=>svNeustart('grafik'),2000); });
+setInterval(()=>{ if(document.visibilityState==='visible'&&performance.now()-WD.f>15000) svNeustart('stillstand'); },5000);
+setInterval(()=>{ const d=new Date(); if(Date.now()-WD.boot>6*3600e3&&d.getHours()===4&&d.getMinutes()<10) svNeustart('nacht'); },60000);
 }
 </script>
 </body>
