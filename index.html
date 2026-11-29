@@ -685,7 +685,8 @@ col=mix(grey,tone,clamp(Is*1.15,0.,1.));
 }
 col=clamp(col*(1.+gF),0.,1.);
 if(gHv>0.){ col=mix(col,ramp(.45+.5*gHv),gHv*.5); col=mix(col,vec3(.97,.98,.985),T2.b*gHv*.55); }
-{ float im=texelFetch(uImp,p,0).r; im*=1.-min(.8,uRausch*2.6)*step(.72,touchN(4,gl_FragCoord.xy,.04));
+{ vec2 ig=texelFetch(uImp,p,0).rg; float wear=1.-min(.8,uRausch*2.6)*step(.72,touchN(4,gl_FragCoord.xy,.04)); float im=ig.r*wear;
+if(ig.g>.01) col=mix(col,uRamp[4]*.92,clamp(ig.g*mix(1.,wear,.5),0.,1.)*.92);
 if(im>.004){ float g=uMat>0.?smoothstep(gTooth*.8-.3,gTooth*.8+.2,im*1.15):1.;
 col=mix(col,ramp(.55+.4*im),clamp(im*.85*mix(.55,1.,g)*(1.-T2.b*.55),0.,1.)); } }
 if(uAbP.x>0.){ vec2 q=gl_FragCoord.xy, sz=vec2(max(uRes2.x,uRes2.y)); vec2 u=(q-uRes2*.5)/sz+.5; u.y=1.-u.y;
@@ -758,7 +759,7 @@ for(let i=0;i<n;i++){ const a=gl.getActiveUniform(p,i); u[a.name]=gl.getUniformL
 const FS_ERO=`#version 300 es
 precision highp float; precision highp int; uniform int uF; uniform float uP; out vec4 o;
 void main(){ uvec2 q=uvec2(gl_FragCoord.xy); uint v=q.x*1973u+q.y*9277u+uint(uF)*26699u; v^=v>>16; v*=0x7feb352du; v^=v>>15; v*=0x846ca68bu; v^=v>>16;
-float r=float(v&0xffffu)/65535.; o=vec4(step(r,uP)*2./255.,0,0,0); }`;
+float r=float(v&0xffffu)/65535.; o=vec4(step(r,uP)*2./255.,step(r,uP*.6)*2./255.,0,0); }`;   // drawn graphite wears a little slower: about a minute
 const FS_COCO=`#version 300 es
 precision highp float; precision highp int; uniform sampler2D uIn, uOld; uniform mediump sampler2DArray uX; uniform float uXl, uKz, uFbk, uQ; out vec4 o;
 void main(){ ivec2 p=ivec2(gl_FragCoord.xy); vec3 ci=texelFetch(uIn,p,0).rgb, old=texelFetch(uOld,p,0).rgb;
@@ -806,9 +807,10 @@ gl_Position=vec4(vP/uRes*2.-1.,0,1); }`;
 const FSM=`#version 300 es
 precision highp float; precision highp int;
 in vec2 vP; flat in float vR, vA; flat in vec2 vC; out vec4 o;
-void main(){ float d=length(vP-vC)/max(vR,.5); uvec2 q=uvec2(vP); uint h=q.x*1973u+q.y*9277u; h^=h>>13; h*=0x5bd1e995u; h^=h>>15;
-float g=float(h&0xffffu)/65535.;
-float m=vA*step(d,1.)*(d<.62?1.:step(g,(1.-d)*2.6)); if(m<=0.) discard; o=vec4(m,0,0,1); }`;
+void main(){ float d=length(vP-vC)/max(vR,.5); if(d>1.) discard;
+uvec2 q=uvec2(vP); uint h=q.x*1973u+q.y*9277u; h^=h>>13; h*=0x5bd1e995u; h^=h>>15;
+float tooth=float(h&0xffffu)/65535., lay=vA*(1.-d*d);
+float m=d<.3?vA:smoothstep(tooth-.08,tooth+.08,lay*1.25)*vA; if(m<=.01) discard; o=vec4(0,m,0,1); }`;   // green: drawn graphite, apart from the pressed-in signs
 function progM(){ const p=gl.createProgram();
 for(const [t,src] of [[gl.VERTEX_SHADER,VSM],[gl.FRAGMENT_SHADER,FSM]]){ const sh=gl.createShader(t); gl.shaderSource(sh,src); gl.compileShader(sh);
 if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); gl.attachShader(p,sh); }
@@ -1996,16 +1998,32 @@ let best=null,bd=1e9; const reach=Math.min(W,H)*(.12+P.groesse.v*1.5)*.48;
 for(const v of voices){ if(v.tr!=null||v.free||v.typed) continue; const d=Math.hypot(v.x-x,v.y-y); if(d<reach&&d<bd){bd=d;best=v;} }
 return best;
 }
-function malDab(id,x,y,pr){ const r=Math.max(1.6,Math.min(W,H)*.0042*(.6+pr*1.4)), l=MAL.last.get(id);
-if(l){ const d=Math.hypot(x-l.x,y-l.y), n=Math.min(200,Math.ceil(d/Math.max(.8,r*.45))); for(let i=1;i<=n;i++){ const q=i/n; MAL.q.push(l.x+(x-l.x)*q,H-(l.y+(y-l.y)*q),r,.78+pr*.22); } }
-else MAL.q.push(x,H-y,r,.78+pr*.22);
-MAL.last.set(id,{x,y}); }
-const malOn=e=>e.pointerType==='touch'||e.pointerType==='pen';
+const PHONE=matchMedia('(pointer:coarse)').matches&&!matchMedia('(hover:hover)').matches&&Math.min(screen.width,screen.height)<=900;
+function malPoint(id,nx,ny,pr,end){
+const x=nx*W, y=ny*H, base=Math.min(W,H)*.0036; let st=MAL.last.get(id);
+if(!st){ st={x,y,sx:x,sy:y,w:base*.35,len:0,v:0,t:performance.now()}; MAL.last.set(id,st); MAL.q.push(x,H-y,st.w,.6); return; }
+const now_=performance.now(), dt=Math.max(1,now_-st.t); st.t=now_;
+const lag=end?1:.42; const sx=st.sx+(x-st.sx)*lag, sy=st.sy+(y-st.sy)*lag;
+const dx=sx-st.sx, dy=sy-st.sy, dist=Math.hypot(dx,dy); if(dist<.3&&!end) return;
+st.v=st.v*.7+(dist/dt)*.3; st.len+=dist;
+const p=pr>0&&pr!==.5?pr:.55, taper=Math.min(1,st.len/(base*7));
+const want=base*(.45+p*1.1)/(1+st.v*.9)*(.35+.65*taper)*(end?.6:1);
+const n=Math.min(300,Math.max(1,Math.ceil(dist/Math.max(.6,Math.min(st.w,want)*.3))));
+for(let i=1;i<=n;i++){ const q=i/n, w=st.w+(want-st.w)*q; MAL.q.push(st.sx+dx*q,H-(st.sy+dy*q),Math.max(.9,w),.55+p*.4); }
+st.w=want; st.sx=sx; st.sy=sy;
+if(end) MAL.last.delete(id); }
+const MALS={buf:[],next:0};
+function malInput(e,end){
+const evs=(e.getCoalescedEvents&&e.getCoalescedEvents().length)?e.getCoalescedEvents():[e];
+evs.forEach((c,i)=>{ const nx=c.clientX/innerWidth, ny=c.clientY/innerHeight, pr=c.pressure||0, last=end&&i===evs.length-1;
+malPoint(e.pointerId,nx,ny,pr,last); MALS.buf.push([+nx.toFixed(4),+ny.toFixed(4),+pr.toFixed(2),last?1:0]); });
+const t=performance.now(); if(end||t>MALS.next){ MALS.next=t+40; if(MALS.buf.length&&typeof syncSend==='function'&&!ROLE.gal) syncSend({t:'mal',id:e.pointerId,p:MALS.buf}); MALS.buf=[]; } }
+const malOn=e=>PHONE&&(e.pointerType==='touch'||e.pointerType==='pen');
 cv.addEventListener('pointerdown',e=>{
 if(e.button===2) return;
 if(e.pointerType==='touch') touchPts.set(e.pointerId,{x:e.clientX,y:e.clientY});
-if(malOn(e)&&touchPts.size<2){ const {x,y}=pointOf(e); try{ cv.setPointerCapture(e.pointerId); }catch(_){} malDab(e.pointerId,x,H-y,e.pressure>0&&e.pressure!==.5?e.pressure:.5); e.preventDefault(); return; }
-if(e.pointerType==='touch'&&touchPts.size===2){ MAL.last.clear();
+if(malOn(e)&&touchPts.size<2){ try{ cv.setPointerCapture(e.pointerId); }catch(_){} malInput(e,false); e.preventDefault(); return; }
+if(e.pointerType==='touch'&&touchPts.size===2){ MAL.last.clear(); MALS.buf=[];
 for(const id of touchPts.keys()){ const h=held.get(id); if(h) release(h.last); held.delete(id); }
 const a=[...touchPts.values()], cx=(a[0].x+a[1].x)/2, cy=(a[0].y+a[1].y)/2;
 touchBase={dist:Math.max(8,Math.hypot(a[1].x-a[0].x,a[1].y-a[0].y)),cx,cy,size:P.groesse.v,tempo:P.tempo.v,spread:P.streuung.v};
@@ -2026,7 +2044,7 @@ const v=trigger(S.chosen,Math.max(.15,e.pressure||.5),x,y,.16+P.dauer.v*.55,.65+
 held.set(e.pointerId,{x,y,lastX:x,lastY:y,lastT:now(),last:v,mode,pressure:e.pressure||.5,velocity:0,angle:0});
 });
 cv.addEventListener('pointermove',e=>{
-if(malOn(e)&&MAL.last.has(e.pointerId)&&touchPts.size<2){ const {x,y}=pointOf(e); malDab(e.pointerId,x,H-y,e.pressure>0&&e.pressure!==.5?e.pressure:.5); return; }
+if(malOn(e)&&MAL.last.has(e.pointerId)&&touchPts.size<2){ malInput(e,false); return; }
 if(e.pointerType==='touch'&&touchPts.has(e.pointerId)){ touchPts.set(e.pointerId,{x:e.clientX,y:e.clientY});
 if(touchPts.size>=2&&touchBase){ const a=[...touchPts.values()].slice(0,2), dx=a[1].x-a[0].x, dy=a[1].y-a[0].y, dist=Math.max(8,Math.hypot(dx,dy)), cx=(a[0].x+a[1].x)/2, cy=(a[0].y+a[1].y)/2;
 setParam('groesse',clamp01(touchBase.size+Math.log(dist/touchBase.dist)*.22));
@@ -2060,7 +2078,7 @@ st.lastT=now();
 }
 st.x=x; st.y=y; st.pressure=e.pressure||st.pressure;
 });
-const up=e=>{ MAL.last.delete(e.pointerId); const st=held.get(e.pointerId); if(st) release(st.last); held.delete(e.pointerId); grabbed.delete(e.pointerId);
+const up=e=>{ if(MAL.last.has(e.pointerId)){ if(malOn(e)) malInput(e,true); else MAL.last.delete(e.pointerId); } const st=held.get(e.pointerId); if(st) release(st.last); held.delete(e.pointerId); grabbed.delete(e.pointerId);
 if(touchPts.has(e.pointerId)){ touchPts.delete(e.pointerId); if(touchPts.size<2) touchBase=null; } };
 cv.addEventListener('pointerup',up); cv.addEventListener('pointercancel',up); cv.addEventListener('lostpointercapture',up);
 cv.addEventListener('dblclick',e=>{
@@ -2465,6 +2483,7 @@ setInterval(()=>{ if(ROLE.gal) return; const m=syncSnap(), j=JSON.stringify([m.p
 function syncRecv(m){ if(!ROLE.gal||!m) return;
 if(m.t==='zustand'){ SYNC.seen=wall(); SYNC.abw=m.abw||SYNC.abw; if(SYNC.away!==false){ SYNC.away=false; SYNC.quiet=false; GEN.on=false; genOff(); } for(const k in m.p) if(P[k]&&Number.isFinite(m.p[k])&&Math.abs(P[k].b-m.p[k])>1e-6) setParam(k,m.p[k]); for(const k in m.s) S[k]=m.s[k]; GEN.on=!!m.gen; if(m.cl) CLAV.sel=m.cl.slice(); if(S.kart===CLV&&S.mode!==6) setMode(6); }
 else if(m.t==='szene'){ if(m.c) SCN[m.d]=m.c; sceneLoad(m.d,true); }
+else if(m.t==='mal'){ if(!SYNC.away&&Array.isArray(m.p)) m.p.forEach(q=>malPoint('r'+m.id,q[0],q[1],q[2],!!q[3])); }
 else if(m.t==='ev'||m.t==='midi'){ if(!SYNC.away&&window.svReplay) svReplay(m); }
 else if(m.t==='admin'&&!m.da) SYNC.seen=-1e9;
 }
@@ -2496,7 +2515,8 @@ const send=m=>{ if(NET.auth&&NET.bereit) syncSend(m); };
 ['keydown','keyup'].forEach(ty=>addEventListener(ty,e=>{ if(e.target&&e.target.tagName==='INPUT') return; if(e.code==='F7'||e.code==='F8'||e.key==='Tab') return;
 send({t:'ev',ty,key:e.key,code:e.code,rep:e.repeat,...mods(e)}); },true));
 ['pointerdown','pointermove','pointerup','pointercancel','dblclick','contextmenu'].forEach(ty=>addEventListener(ty,e=>{
-if(e.target!==cv) return; if(ty==='pointermove'){ const t=performance.now(); if(t-lastMove<33) return; lastMove=t; }
+if(e.target!==cv) return; if(PHONE&&e.pointerType!=='mouse') return;
+if(ty==='pointermove'){ const t=performance.now(); if(t-lastMove<33) return; lastMove=t; }
 send({t:'ev',ty,x:e.clientX/innerWidth,y:e.clientY/innerHeight,b:e.button,bs:e.buttons,id:e.pointerId|0,pt:e.pointerType||'mouse',...mods(e)}); },true));
 addEventListener('wheel',e=>{ if(e.target!==cv) return; send({t:'ev',ty:'wheel',x:e.clientX/innerWidth,y:e.clientY/innerHeight,dx:e.deltaX,dy:e.deltaY,...mods(e)}); },{capture:true,passive:true});
 }
