@@ -2302,7 +2302,9 @@ const ROLE={replay:false,gal:!(/\/admin\/?$/.test(location.pathname)||new URLSea
 if(ROLE.gal){ const st=document.createElement('style'); st.textContent='#panel,#keys,#hint{display:none!important} html,body,canvas{cursor:none!important}'; document.head.appendChild(st); }
 if(ROLE.gal){
 ['keydown','keyup','pointerdown','pointermove','pointerup','pointercancel','wheel','contextmenu','dblclick','lostpointercapture'].forEach(ty=>
-addEventListener(ty,e=>{ if(ROLE.replay) return; if(e.target&&e.target.id==='vb') return; if(ty==='pointerdown'&&typeof VB!=='undefined'&&VB.soll===true&&!document.fullscreenElement) galVollbild(true); e.stopImmediatePropagation(); e.stopPropagation(); if(ty==='wheel'||ty==='contextmenu') e.preventDefault(); },true));
+addEventListener(ty,e=>{ if(ROLE.replay) return; if(e.target&&e.target.id==='vb') return; if(ty==='pointerdown'&&typeof VB!=='undefined'&&VB.soll===true&&!document.fullscreenElement) galVollbild(true);
+if(ty==='keydown'&&e.key==='Tab'&&!e.repeat){ e.preventDefault(); galVollbild(!document.fullscreenElement); }
+e.stopImmediatePropagation(); e.stopPropagation(); if(ty==='wheel'||ty==='contextmenu') e.preventDefault(); },true));
 }
 const wall=()=>performance.now()/1000;
 const SYNC={ch:null,seen:-1e9,away:null,abw:(()=>{ try{ return localStorage.getItem('sv.abw')==='generativ'?'generativ':'stille'; }catch(e){ return 'stille'; } })(),last:'',sent:0,keys:['poi','farb','kon','rstV','flkV','lebV','lfoV','fbAmt','blur','edge','naF','hof','qc','kz','crush','fbm','dly','rev','grn','kart','kw']};
