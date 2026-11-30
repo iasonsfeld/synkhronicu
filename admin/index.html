@@ -1803,16 +1803,36 @@ FR.answerSign=null;
 function autoVoice(){ const [x,y]=center(); const e=S.echo.length?S.echo.shift():(S.chosen>=0&&Math.random()<.3?S.chosen:-1); trigger(e,1,x,y,stepInterval()*(.1+P.dauer.v*1.8)); }
 /* ---------- patch: sv as a eurorack patch that lives on its own ----------
 sources: four coupled slow oscillators (kuramoto), one slow chaos (lorenz), followers that listen to the image.
-cables: a few at a time, they fade in and out and get re-patched — sources into parameters and into each other.
+routings: a few at a time, invisible, they fade in and out and are re-routed — sources into parameters and into each other.
 modulation is always around what the admin set: zero stays zero, depth follows leben. */
 const PATCH={o:[{p:0,f:1/31},{p:1.7,f:1/47},{p:3.1,f:1/73},{p:4.4,f:1/113}],lz:[.1,0,20],c:0,eg:0,ek:0,en:0,cab:[],next:0,d:{},lt:0,gate:0,
 dest:['rauschen','rauschtempo','einbettung','korn','weichheit','leuchten','streuung','tempo','anstieg','abklang','spuren','deckung','nachleuchten','zug','dauer','luecken'],
-src(i){ const o=this.o; return i<4?Math.sin(o[i].p):i===4?this.c:i===5?this.eg*2-1:i===6?this.ek*2-1:this.en*2-1; }};
-function patchCable(){ const fb=Math.random()<.3; return {s:Math.floor(Math.random()*8), d:fb?-1-Math.floor(Math.random()*4):Math.floor(Math.random()*PATCH.dest.length), a:(Math.random()<.5?-1:1)*(.4+Math.random()*.6), g:0, life:0, dur:30+Math.random()*90}; }
+src(i){ const o=this.o, M=MOD; return i<4?Math.sin(o[i].p):i===4?this.c:i===5?this.eg*2-1:i===6?this.ek*2-1:i===7?this.en*2-1:
+i===8?M.tm.cv*2-1:i===9?M.tm.sl*2-1:i===10?M.fg.v*2-1:M.sh.v; }};
+/* modules, as in a rack — nothing to see of them, only what they do:
+turing machine: a looping shift register that slowly mutates (stepped cv + its slewed shadow)
+function generator: rise/fall that cycles or is struck by the register, its end-of-cycle fires
+sample & hold: catches the chaos on the clock · bernoulli gate: a coin on every step decides what answers */
+const MOD={clk:-1,div:[1,2,3,4,6,8],
+tm:{r:Math.floor(Math.random()*256),lock:.85,cv:.5,sl:.5,len:8},
+fg:{v:0,st:0,rise:2,fall:5,cyc:true},
+sh:{v:0},
+tick(t,dt){ const b=Math.floor(beatNow()/2); if(b!==this.clk){ const n=b-this.clk; this.clk=b; if(n===1) this.step(t,b); }
+const T=this.tm; T.sl+=(T.cv-T.sl)*Math.min(1,dt*.7);
+const F=this.fg; if(F.st===1){ F.v+=dt/F.rise; if(F.v>=1){ F.v=1; F.st=2; } } else if(F.st===2){ F.v-=dt/F.fall; if(F.v<=0){ F.v=0; F.st=F.cyc?1:0; this.eoc(t); } } },
+step(t,b){ const T=this.tm;
+T.lock=Math.max(.55,Math.min(.98,.82+.15*PATCH.c));
+let bit=(T.r>>(T.len-1))&1; if(Math.random()>T.lock) bit^=1; T.r=((T.r<<1)|bit)&255; T.cv=(T.r&255)/255;
+if(b%this.div[(T.r>>5)&3]===0) this.sh.v=PATCH.c;
+const F=this.fg; if(bit&&F.st===0){ F.st=1; F.rise=.6+T.cv*5; F.fall=1+(1-T.cv)*9; F.cyc=Math.random()<.4; }
+if(bit&&Math.random()<.18){ if(Math.random()<.65-PATCH.ek*.4) KM.next=Math.min(KM.next||0,t+.2); else if(typeof ANK!=='undefined') ANK.next=Math.min(ANK.next,t+2+Math.random()*4); } },
+eoc(t){ PATCH.gate=1; } };
+function patchCable(){ const fb=Math.random()<.3; return {s:Math.floor(Math.random()*12), d:fb?-1-Math.floor(Math.random()*4):Math.floor(Math.random()*PATCH.dest.length), a:(Math.random()<.5?-1:1)*(.4+Math.random()*.6), g:0, life:0, dur:30+Math.random()*90}; }
 function patchPre(){ for(const k in PATCH.d){ const e=PATCH.d[k]; if(P[k]&&P[k].v===e[1]) P[k].v=e[0]; } PATCH.d={}; }   /* undo only what the patch itself wrote */
 function patchTick(t){
 const dt=Math.min(.1,Math.max(0,t-(PATCH.lt||t))); PATCH.lt=t; if(!dt) return;
 const depth=.2*(S.lebV??LEB[S.leb]), o=PATCH.o, n=o.length;
+MOD.tick(t,dt);
 if(!PATCH.cab.length) for(let i=0;i<5;i++){ const c=patchCable(); c.life=Math.random()*c.dur; PATCH.cab.push(c); }
 if(t>PATCH.next){ PATCH.next=t+12+Math.random()*30; if(PATCH.cab.length<8) PATCH.cab.push(patchCable()); }
 const live=voices.filter(v=>v.tr==null&&!v.typed), mass=Math.min(1,live.reduce((a,v)=>a+glyphPresence(v,t)*Math.min(4,v.sc*v.sc)*.35,0));
