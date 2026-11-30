@@ -692,7 +692,12 @@ col=mix(grey,tone,clamp(Is*1.15,0.,1.));
 col=clamp(col*(1.+gF),0.,1.);
 if(gHv>0.){ col=mix(col,ramp(.45+.5*gHv),gHv*.5); col=mix(col,vec3(.97,.98,.985),T2.b*gHv*.55); }
 { vec2 ig=texelFetch(uImp,p,0).rg; float wear=1.-min(.8,uRausch*2.6)*step(.72,touchN(4,gl_FragCoord.xy,.04)); float im=ig.r*wear;
-if(ig.g>.01) col=mix(col,uRamp[4]*.92,clamp(ig.g*mix(1.,wear,.5),0.,1.)*.92);
+{ float hg=0.; float rr=min(uRes2.x,uRes2.y)*.026;
+for(int i=0;i<12;i++){ float a=float(i)*.5236+float(i&1)*.26; vec2 off=vec2(cos(a),sin(a))*rr*(i<6?.55:1.1);
+hg+=texelFetch(uImp,clamp(p+ivec2(off),ivec2(0),ivec2(uRes2)-1),0).g; }
+hg=hg/12.; float fresh=smoothstep(.15,.9,max(ig.g,hg));
+col=mix(col,vec3(.985,.99,1.),clamp(hg*2.6,0.,1.)*.9*(.45+.55*fresh));
+if(ig.g>.01) col=mix(col,mix(uRamp[4]*.92,mix(uRamp[2],vec3(1.),.35),.35*(1.-fresh)),clamp(ig.g*1.4*mix(1.,wear,.5),0.,1.)*.95); }
 if(im>.004){ float g=uMat>0.?smoothstep(gTooth*.8-.3,gTooth*.8+.2,im*1.15):1.;
 col=mix(col,ramp(.55+.4*im),clamp(im*.85*mix(.55,1.,g)*(1.-T2.b*.55),0.,1.)); } }
 if(uAbP.x>0.){ vec2 q=gl_FragCoord.xy, sz=vec2(max(uRes2.x,uRes2.y)); vec2 u=(q-uRes2*.5)/sz+.5; u.y=1.-u.y;
@@ -765,7 +770,7 @@ for(let i=0;i<n;i++){ const a=gl.getActiveUniform(p,i); u[a.name]=gl.getUniformL
 const FS_ERO=`#version 300 es
 precision highp float; precision highp int; uniform int uF; uniform float uP; out vec4 o;
 void main(){ uvec2 q=uvec2(gl_FragCoord.xy); uint v=q.x*1973u+q.y*9277u+uint(uF)*26699u; v^=v>>16; v*=0x7feb352du; v^=v>>15; v*=0x846ca68bu; v^=v>>16;
-float r=float(v&0xffffu)/65535.; o=vec4(step(r,uP)*2./255.,step(r,uP*.6)*2./255.,0,0); }`;   // drawn graphite wears a little slower: about a minute
+float r=float(v&0xffffu)/65535.; o=vec4(step(r,uP)*2./255.,step(r,uP*.36)*2./255.,0,0); }`;   // drawn light dissolves grain by grain: about four minutes
 const FS_COCO=`#version 300 es
 precision highp float; precision highp int; uniform sampler2D uIn, uOld; uniform mediump sampler2DArray uX; uniform float uXl, uKz, uFbk, uQ; out vec4 o;
 void main(){ ivec2 p=ivec2(gl_FragCoord.xy); vec3 ci=texelFetch(uIn,p,0).rgb, old=texelFetch(uOld,p,0).rgb;
@@ -816,7 +821,7 @@ in vec2 vP; flat in float vR, vA; flat in vec2 vC; out vec4 o;
 void main(){ float d=length(vP-vC)/max(vR,.5); if(d>1.) discard;
 uvec2 q=uvec2(vP); uint h=q.x*1973u+q.y*9277u; h^=h>>13; h*=0x5bd1e995u; h^=h>>15;
 float tooth=float(h&0xffffu)/65535., lay=vA*(1.-d*d);
-float m=d<.3?vA:smoothstep(tooth-.08,tooth+.08,lay*1.25)*vA; if(m<=.01) discard; o=vec4(0,m,0,1); }`;   // green: drawn graphite, apart from the pressed-in signs
+float m=d<.5?vA:smoothstep(tooth-.08,tooth+.08,lay*1.25)*vA; if(m<=.01) discard; o=vec4(0,m,0,1); }`;   // green: drawn graphite, apart from the pressed-in signs
 function progM(){ const p=gl.createProgram();
 for(const [t,src] of [[gl.VERTEX_SHADER,VSM],[gl.FRAGMENT_SHADER,FSM]]){ const sh=gl.createShader(t); gl.shaderSource(sh,src); gl.compileShader(sh);
 if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh)); gl.attachShader(p,sh); }
@@ -1833,23 +1838,55 @@ for(const k in sum){ const p=P[k]; if(!p||p.b===0||(typeof GEN!=='undefined'&&GE
 const v0=p.v, v1=Math.max(0,Math.min(1,v0+Math.tanh(sum[k])*depth*(.25+.75*Math.min(v0,1-v0)*2))); PATCH.d[k]=[v0,v1]; p.v=v1; }
 }
 /* ---------- anker: now and then one big sign, slow to come and slow to go — orientation in the flow ---------- */
-const ANK={next:4,last:null};
+/* ---------- setzung: where and how big the signs are set — after ciat-lonbarde, not after a score ----------
+fourses: four voltages run between rails; whoever hits a rail turns, and kicks its neighbour — the rails themselves wander.
+their tangle is the place (x, y), the size and the spread of what is set.
+rollz: five pulses; whoever fires pulls the others' phase toward itself — they fall into rolling, unstable rhythms.
+pulses that land together set together: one sign, or a constellation.
+sizes within a constellation follow a kenogram: same class, same size; a new class, a new size.
+nothing is placed at a fixed spot; a big sign in the middle can happen, it is not prescribed. */
+const SETZ={fo:[{v:.3,d:1,r:.23},{v:.7,d:-1,r:.31},{v:.5,d:1,r:.17},{v:.1,d:1,r:.41}],lo:[0,0,0,0],hi:[1,1,1,1],
+rz:[{p:.1,f:.07},{p:.5,f:.053},{p:.8,f:.041},{p:.3,f:.031},{p:.65,f:.023}],fired:[],lt:0,big:0};
+const ANK={next:0,last:null};
+function setzFourses(dt){ const F=SETZ.fo, sp=.5+P.tempo.v;
+for(let i=0;i<4;i++){ const f=F[i]; f.v+=f.d*f.r*dt*sp*(1+.5*PATCH.c*(i%2?1:-1));
+if(f.v>SETZ.hi[i]){ f.v=SETZ.hi[i]; f.d=-1; F[(i+1)%4].d*=-1; F[(i+1)%4].r*=.9+Math.random()*.25; }
+if(f.v<SETZ.lo[i]){ f.v=SETZ.lo[i]; f.d=1; F[(i+3)%4].d*=-1; F[(i+3)%4].r*=.9+Math.random()*.25; }
+f.r=Math.max(.05,Math.min(.6,f.r));
+SETZ.lo[i]+=((Math.sin(PATCH.o[i].p)*.5+.5)*.35-SETZ.lo[i])*dt*.05; SETZ.hi[i]+=((1-(Math.cos(PATCH.o[(i+1)%4].p)*.5+.5)*.35)-SETZ.hi[i])*dt*.05; } }
+function setzRollz(dt){ const R=SETZ.rz, sp=.4+P.tempo.v*1.2+P.haeufigkeit.v*.6; const fired=[];
+R.forEach((r,i)=>{ r.p+=r.f*dt*sp*(1+.3*SETZ.fo[i%4].v); if(r.p>=1){ r.p-=1; fired.push(i); } });
+fired.forEach(i=>R.forEach((o,j)=>{ if(j!==i) o.p+=(o.p>.5?.12:-.06)*(1-o.p)*(.5+P.streuung.v); }));
+return fired; }
 function ankTick(t){
-if(P.pz.v<=0||(typeof SYNC!=='undefined'&&SYNC.quiet)) return;
-if(t<ANK.next) return;
-const iv=(10+Math.random()*16)*(1.3-P.tempo.v*.6)*(1+.35*Math.sin(PATCH.o[2].p));
-ANK.next=t+iv;
-const tx=txRect(), others=voices.filter(v=>v.tr==null); let best=null,bd=-1;
-for(let i=0;i<9;i++){ const x=W*(.28+Math.random()*.44), y=H*(.32+Math.random()*.36);
-if(tx&&x>tx[0]&&x<tx[2]&&y>tx[1]&&y<tx[3]) continue;
-let d=1e9; others.forEach(v=>{ d=Math.min(d,Math.hypot(v.x-x,v.y-y)/(.5+v.sc)); }); if(d>bd){bd=d;best=[x,y];} }
-if(!best) best=[W/2,H/2];
-const base=Math.min(W,H)*(.12+P.groesse.v*1.5), sc=Math.min(2.6,Math.max(.8,Math.min(W,H)*.55/base))*(.85+Math.random()*.3);   /* big against the rest, never larger than the picture */
-const idx=S.echo.length?S.echo[0]:(S.chosen>=0&&Math.random()<.4?S.chosen:-1);
-const v=trigger(idx,1,best[0],best[1],(6+Math.random()*8)*(.6+P.dauer.v*.8),sc); v.anchor=true; v.at=2+Math.random()*2.5; v.rt=4+Math.random()*5;
-ANK.last=v; PATCH.gate=1;
-if(P.pk.v>0&&S.mode!==8&&S.kart!==CLV){ const k=kVals(), dir=kmDir(), len=3+Math.floor(Math.random()*5), base2=Math.min(W,H)*(.12+P.groesse.v*1.5)*sc*.55;
-setTimeout(()=>{ const f=hetFrame(dir), side=Math.random()<.5?-1:1; kmStart(now(),kmContent(k,len,Math.floor(Math.random()*3)),false,dir,{ax:best[0]-f.si*base2*side,ay:best[1]+f.co*base2*side,f,offset:0}); },(800+Math.random()*1800)/CLK.speed); }
+const dt=Math.min(.1,Math.max(0,t-(SETZ.lt||t))); SETZ.lt=t; if(!dt) return;
+setzFourses(dt); const fired=setzRollz(dt);
+SETZ.fired=SETZ.fired.filter(x=>t-x.t<.6); fired.forEach(i=>SETZ.fired.push({i,t}));
+if(!fired.length) return;
+if(P.pz.v<=0||(typeof SYNC!=='undefined'&&SYNC.quiet)||TX.lines.flat().length) return;
+const live=voices.filter(v=>v.tr==null&&!v.typed);
+const mass=live.reduce((a,v)=>a+v.sc*v.sc,0);
+if(mass>3.2||live.filter(v=>v.anchor).length>=5) return;
+const F=SETZ.fo, m=Math.min(W,H), base=m*(.12+P.groesse.v*1.5);
+const n=Math.min(5,SETZ.fired.length);
+const u=Math.pow(F[2].v,2.2), big=.18+u*.92;
+const cx=W*(.08+F[0].v*.84), cy=H*(.1+F[1].v*.8);
+const pat=n>1?[...normal(Uint8Array.from(Array.from({length:n},()=>Math.floor(Math.random()*Math.min(n,3)))))]:[0];
+const cls={}; const spread=(.15+F[3].v*.6)*m, ang0=Math.random()*6.283;
+const idx0=S.echo.length?S.echo.shift():(S.chosen>=0&&Math.random()<.35?S.chosen:-1);
+const hold=(4+F[3].v*10+u*8)*(.6+P.dauer.v*.8);
+let biggest=null;
+pat.forEach((c,j)=>{
+const frac=cls[c]??(cls[c]=j===0?big:big*(.25+Math.random()*.5));
+const sc=Math.min(m*1.05,frac*m)/base*2*(.9+Math.random()*.2);   /* the drawn glyph fills about half its cell */
+const a=ang0+j*2.4+(Math.random()-.5)*.8, r=j?spread*(.6+Math.random()*.8):0;
+let x=cx+Math.cos(a)*r, y=cy+Math.sin(a)*r; const h=frac*m*.42; x=Math.max(h*.6,Math.min(W-h*.6,x)); y=Math.max(h*.6,Math.min(H-h*.6,y));
+setTimeout(()=>{ if(P.pz.v<=0) return; const v=trigger(j&&Math.random()<.4?idx0:(j?-1:idx0),1,x,y,hold*(1-j*.08),sc); v.anchor=true; v.at=.6+u*3+Math.random()*1.5; v.rt=2+u*6+Math.random()*3;
+if(!biggest||sc>biggest.sc){ biggest=v; ANK.last=v; } },(j*(120+Math.random()*500))/CLK.speed);
+});
+PATCH.gate=1;
+if(u>.35&&P.pk.v>0&&S.mode!==8&&S.kart!==CLV){ const k=kVals(), dir=kmDir(), len=3+Math.floor(Math.random()*5), d=big*m*.5;
+setTimeout(()=>{ const f=hetFrame(dir), side=Math.random()<.5?-1:1; kmStart(now(),kmContent(k,len,Math.floor(Math.random()*3)),false,dir,{ax:cx-f.si*d*side,ay:cy+f.co*d*side,f,offset:0}); },(800+Math.random()*1800)/CLK.speed); }
 }
 const hex=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)/255);
 const PAL=[['blei',hex('#f9fcfd'),hex('#6b7a8e')]];
@@ -2152,7 +2189,7 @@ return best;
 }
 const PHONE=matchMedia('(pointer:coarse)').matches&&!matchMedia('(hover:hover)').matches&&Math.min(screen.width,screen.height)<=900;
 function malPoint(id,nx,ny,pr,end){
-const x=nx*W, y=ny*H, base=Math.min(W,H)*.0036; let st=MAL.last.get(id);
+const x=nx*W, y=ny*H, base=Math.min(W,H)*.015;   /* a line you can see from across the room — the pen's pressure still widens it */ let st=MAL.last.get(id);
 if(!st){ st={x,y,sx:x,sy:y,w:base*.35,len:0,v:0,t:performance.now()}; MAL.last.set(id,st); MAL.q.push(x,H-y,st.w,.6); return; }
 const now_=performance.now(), dt=Math.max(1,now_-st.t); st.t=now_;
 const lag=end?1:.42; const sx=st.sx+(x-st.sx)*lag, sy=st.sy+(y-st.sy)*lag;
