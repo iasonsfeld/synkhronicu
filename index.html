@@ -274,7 +274,7 @@ if(idx==null||idx<0) idx=Math.floor(Math.random()*META.n);
 const t=now(), mass=Math.max(0,Math.min(1,GLYPH_MASS[idx]*2.5));
 const v={idx,vel:vel??1,x,y,t0:t,tr:null,ang:Math.random()*Math.PI*2,holdUntil:hold?t+hold:null,sc:sc??1,
 at:atkTime()*(.85+.30*mass),rt:relTime()*(.85+.30*mass),releaseAt:1};
-if(voices.length>=MAXV){ voices.sort((a,b)=>a.t0-b.t0); const i=voices.findIndex(v=>!v.typed&&!v.free); voices.splice(i>=0?i:0,1); }
+if(voices.length>=MAXV){ voices.sort((a,b)=>a.t0-b.t0); const i=voices.findIndex(v=>!v.typed&&!v.free&&!v.anchor); voices.splice(i>=0?i:0,1); }
 voices.push(v); markStrip(idx); return v;
 }
 function release(v){ if(v&&v.tr==null){ v.tr=now(); v.releaseAt=Math.max(0,Math.min(1,(v.tr-v.t0)/(v.at||atkTime()))); } }
@@ -1552,11 +1552,12 @@ requestAnimationFrame(loop); WD.f=performance.now();
 const pn=performance.now(), fps=15+Math.round(P.bildrate.v*45);
 if(pn-lastFrameP<1000/fps-2) return; lastFrameP=pn;
 if(HALT.hold||performance.now()<HALT.until) return;
-resize(); const t=now(); genStep(t); plasticSession(); LFO.tick(); freeTick(t); efTick(t); { const dt=Math.min(.1,t-(TK.lt||t)); TK.lt=t; tkTick(t,dt); tkDraw(t); }
+resize(); const t=now(); patchPre(); genStep(t); patchTick(t); plasticSession(); LFO.tick(); freeTick(t); efTick(t); { const dt=Math.min(.1,t-(TK.lt||t)); TK.lt=t; tkTick(t,dt); tkDraw(t); }
 if(TX.lines.flat().length && t-TX.last>40){ TX.lines.flat().forEach(c=>c&&release(c)); TX.lines=[[]]; }
 const dtK=Math.min(.1,t-(KT.lt||t)); KT.lt=t;
 if(P.pk.v>0){ if(S.mode===8) ktTick(t,dtK); else kmTick(t,dtK); }
 setGamut();
+ankTick(t);
 if(typeof SYNC!=='undefined'&&SYNC.quiet){ FR.duck=1; }
 else if(GEN.on&&FR.on){ if(P.pz.v>.035||FR.active) frTick(t); else { FR.duck=1; FR.next=Math.max(FR.next,t+.5); } }
 else { FR.duck=1;
@@ -1800,6 +1801,50 @@ if(FR.active){ FR.q=[]; FR.msg.forEach(release); FR.msg=[]; FR.active=false; }
 FR.answerSign=null;
 }
 function autoVoice(){ const [x,y]=center(); const e=S.echo.length?S.echo.shift():(S.chosen>=0&&Math.random()<.3?S.chosen:-1); trigger(e,1,x,y,stepInterval()*(.1+P.dauer.v*1.8)); }
+/* ---------- patch: sv as a eurorack patch that lives on its own ----------
+sources: four coupled slow oscillators (kuramoto), one slow chaos (lorenz), followers that listen to the image.
+cables: a few at a time, they fade in and out and get re-patched — sources into parameters and into each other.
+modulation is always around what the admin set: zero stays zero, depth follows leben. */
+const PATCH={o:[{p:0,f:1/31},{p:1.7,f:1/47},{p:3.1,f:1/73},{p:4.4,f:1/113}],lz:[.1,0,20],c:0,eg:0,ek:0,en:0,cab:[],next:0,d:{},lt:0,gate:0,
+dest:['rauschen','rauschtempo','einbettung','korn','weichheit','leuchten','streuung','tempo','anstieg','abklang','spuren','deckung','nachleuchten','zug','dauer','luecken'],
+src(i){ const o=this.o; return i<4?Math.sin(o[i].p):i===4?this.c:i===5?this.eg*2-1:i===6?this.ek*2-1:this.en*2-1; }};
+function patchCable(){ const fb=Math.random()<.3; return {s:Math.floor(Math.random()*8), d:fb?-1-Math.floor(Math.random()*4):Math.floor(Math.random()*PATCH.dest.length), a:(Math.random()<.5?-1:1)*(.4+Math.random()*.6), g:0, life:0, dur:30+Math.random()*90}; }
+function patchPre(){ for(const k in PATCH.d){ const e=PATCH.d[k]; if(P[k]&&P[k].v===e[1]) P[k].v=e[0]; } PATCH.d={}; }   /* undo only what the patch itself wrote */
+function patchTick(t){
+const dt=Math.min(.1,Math.max(0,t-(PATCH.lt||t))); PATCH.lt=t; if(!dt) return;
+const depth=.2*(S.lebV??LEB[S.leb]), o=PATCH.o, n=o.length;
+if(!PATCH.cab.length) for(let i=0;i<5;i++){ const c=patchCable(); c.life=Math.random()*c.dur; PATCH.cab.push(c); }
+if(t>PATCH.next){ PATCH.next=t+12+Math.random()*30; if(PATCH.cab.length<8) PATCH.cab.push(patchCable()); }
+const live=voices.filter(v=>v.tr==null&&!v.typed), mass=Math.min(1,live.reduce((a,v)=>a+glyphPresence(v,t)*Math.min(4,v.sc*v.sc)*.35,0));
+PATCH.eg+=(mass-PATCH.eg)*Math.min(1,dt*.6); PATCH.ek+=(Math.min(1,KM.list.length/10)-PATCH.ek)*Math.min(1,dt*.4); PATCH.en+=(Math.min(1,P.rauschen.v*4)-PATCH.en)*Math.min(1,dt*.3);
+const fm=[0,0,0,0]; PATCH.cab.forEach(c=>{ if(c.d<0) fm[-1-c.d]+=c.a*c.g*PATCH.src(c.s); });
+for(let i=0;i<n;i++){ let k=0; for(let j=0;j<n;j++) if(j!==i) k+=Math.sin(o[j].p-o[i].p); o[i].p+=dt*6.2832*(o[i].f*(1+.6*fm[i]+.4*LFO.v.e)+.012*k); }
+const L=PATCH.lz, h=dt*.25*(1+.5*PATCH.eg); for(let s=0;s<3;s++){ const dx=10*(L[1]-L[0]), dy=L[0]*(28-L[2])-L[1], dz=L[0]*L[1]-2.667*L[2]; L[0]+=dx*h/3; L[1]+=dy*h/3; L[2]+=dz*h/3; }
+PATCH.c=Math.max(-1,Math.min(1,L[0]/18));
+PATCH.cab.forEach(c=>{ c.life+=dt; const f=Math.min(1,c.life/8,(c.dur-c.life)/8); c.g=Math.max(0,f); });
+PATCH.cab=PATCH.cab.filter(c=>c.life<c.dur);
+if(!depth) return;
+const sum={}; PATCH.cab.forEach(c=>{ if(c.d>=0){ const k=PATCH.dest[c.d]; sum[k]=(sum[k]||0)+c.a*c.g*PATCH.src(c.s); } });
+for(const k in sum){ const p=P[k]; if(!p||p.b===0||(typeof GEN!=='undefined'&&GEN.locked&&GEN.locked.has(k))) continue;
+const v0=p.v, v1=Math.max(0,Math.min(1,v0+Math.tanh(sum[k])*depth*(.25+.75*Math.min(v0,1-v0)*2))); PATCH.d[k]=[v0,v1]; p.v=v1; }
+}
+/* ---------- anker: now and then one big sign, slow to come and slow to go — orientation in the flow ---------- */
+const ANK={next:4,last:null};
+function ankTick(t){
+if(P.pz.v<=0||(typeof SYNC!=='undefined'&&SYNC.quiet)) return;
+if(t<ANK.next) return;
+const iv=(10+Math.random()*16)*(1.3-P.tempo.v*.6)*(1+.35*Math.sin(PATCH.o[2].p));
+ANK.next=t+iv;
+const tx=txRect(), others=voices.filter(v=>v.tr==null); let best=null,bd=-1;
+for(let i=0;i<9;i++){ const x=W*(.28+Math.random()*.44), y=H*(.32+Math.random()*.36);
+if(tx&&x>tx[0]&&x<tx[2]&&y>tx[1]&&y<tx[3]) continue;
+let d=1e9; others.forEach(v=>{ d=Math.min(d,Math.hypot(v.x-x,v.y-y)/(.5+v.sc)); }); if(d>bd){bd=d;best=[x,y];} }
+if(!best) best=[W/2,H/2];
+const base=Math.min(W,H)*(.12+P.groesse.v*1.5), sc=Math.min(2.6,Math.max(1.3,Math.min(W,H)*.62/base))*(.85+Math.random()*.3);
+const idx=S.echo.length?S.echo[0]:(S.chosen>=0&&Math.random()<.4?S.chosen:-1);
+const v=trigger(idx,1,best[0],best[1],(6+Math.random()*8)*(.6+P.dauer.v*.8),sc); v.anchor=true; v.at=2+Math.random()*2.5; v.rt=4+Math.random()*5;
+ANK.last=v; PATCH.gate=1; KM.next=Math.min(KM.next||0,t+.6+Math.random()*1.5);
+}
 const hex=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)/255);
 const PAL=[['blei',hex('#f9fcfd'),hex('#6b7a8e')]];
 const RAMP=new Float32Array([249,252,253, 217,225,234, 181,191,205, 137,149,166, 98,112,134].map(v=>v/255));
