@@ -1454,7 +1454,7 @@ e.preventDefault();
 if(!e.repeat){ if(k==='b') clavRandom(); else clavKey(i); }
 return true;
 }
-function clavKey(i){ const M=MORPH[i]; if(!M) return; if(KS.on&&KS.F){ const t=now(), y=Math.floor(Math.random()*KS.rows), x=Math.floor(Math.random()*Math.max(1,KS.cols-3)); M.forEach((v,j)=>{ const m=ksMarkAt(x+j,y); if(m) ksKill(m,null,null,t); ksPut(x+j,y,v,null,null,t); }); }   /* the morphogram is written into the field */ clavRule(); const g=pat(M[0],M[1],M[2]), mx=Math.max(M[0],M[1],M[2]);
+function clavKey(i){ const M=MORPH[i]; if(!M) return; if(FELD.on&&FELD.s) feldMorph(M);   /* the morphogram is written into the field */ clavRule(); const g=pat(M[0],M[1],M[2]), mx=Math.max(M[0],M[1],M[2]);
 const res=M[3]>mx?3:M[3]===M[1]?1:M[3]===M[0]?0:2; CLAV.sel[g]=CLAV.map[g].indexOf(res); SV_MACHINE.offer({domain:'space',table:CLAV.sel.map((d,i)=>CLAV.map[i][d])}); flash('claviatur '+clavName()); }
 function clavRandom(){ clavRule(); CLAV.sel=CLAV.base.map(b=>Math.floor(Math.random()*b)); SV_MACHINE.offer({domain:'space',table:CLAV.sel.map((d,i)=>CLAV.map[i][d])}); flash('claviatur '+clavName()); }
 function clavName(){ const P5=['aaa','aab','aba','abb','abc'], L='abcd'; return CLAV.sel.map((d,g)=>{ const p=P5[g], res=CLAV.map[g][d];
@@ -1698,6 +1698,7 @@ const ZERO12=new Float32Array(64);
 const KM={list:[],next:2,pending:null,fan:null,morph:0}, kbBuf=new Float32Array(64), kbO=new Float32Array(64);
 function kmContent(k,len,kind){
 if(kind===undefined) kind=S.mode-5;
+if(FELD.on&&FELD.s&&FELD.a>.05){ const r=feldRow(len); if(r) return r; }   /* the kenograms show what the field holds (inhalt) */
 if(opVisualActive()&&S.kart!==CLV){const q=SV_MACHINE.inscription(Math.max(0,kind),len);if(q)return SV_OPERATIVE.canonical(q.rows[0]);}
 if(kind===1&&K.row){ const q=opVisualActive()&&S.kart!==CLV?SV_MACHINE.projection(0,null):null;let r=q?.row?.length?q.row:K.row; const out=[]; const start=Math.floor(Math.random()*r.length), sign=Math.random()<.5?-1:1; for(let i=0;i<len;i++) out.push(r[HET.mod(start+i*sign,r.length)]); return [...normal(Uint8Array.from(out))]; }
 if(kind===2&&K.field){ const y=Math.floor(Math.random()*K.rows), x=Math.floor(Math.random()*K.cols); const out=[], axis=Math.random()<.5, sign=Math.random()<.5?-1:1; for(let i=0;i<len;i++) out.push(K.field[HET.mod(y+(axis?i*sign:0),K.rows)*K.cols+HET.mod(x+(axis?0:i*sign),K.cols)]); return [...normal(Uint8Array.from(out))]; }
@@ -1871,6 +1872,7 @@ for(let k=0;k<3;k++){const a=Math.floor(k*N/3),b=Math.floor((k+1)*N/3),q=SV_MACH
 const key=keys.join('|');if(MD.opKey===key)return;MD.opKey=key;MD.cur=values;MD.row.set(out);MD.stepN++;MD.head=(MD.head+1)%MD.R;MD.history.set(out,MD.head*N);MD.dirty=true;
 }
 function mdStep(){
+if(FELD.on&&FELD.s)return;   /* with the field on, the ground is its archive (feldBand) */
 if(opVisualActive()&&S.kart!==CLV){mdProjection();return;}MD.opKey=null;
 const N=MD.N, a=MD.cur, o=new Uint8Array(N), out=MD.row, rules=[mdRule(0),mdRule(1),mdRule(2)];
 for(let i=0;i<N;i++){ const l=a[(i-1+N)%N], c=a[i], r=a[(i+1)%N], p=pat(l,c,r), k=mdCtx(i), kl=mdCtx((i-1+N)%N), kr=mdCtx((i+1)%N);
@@ -1889,7 +1891,7 @@ C.seen.set(h,MD.stepN); if(C.seen.size>96) C.seen.delete(C.seen.keys().next().va
 for(let k=1;k<3;k++)if(Math.random()<.04){const lo=k===1?12:MD.seam[1]+12,hi=k===1?MD.seam[2]-12:N-12;MD.seam[k]=Math.max(lo,Math.min(hi,MD.seam[k]+(Math.random()<.5?-1:1)));}
 for(let i=0;i<N;i++)out[i]=(out[i]&248)|(o[i]&7);MD.cur=o; MD.stepN++;
 MD.head=(MD.head+1)%MD.R;MD.history.set(out,MD.head*N);MD.dirty=true; }
-function mdDisturb(nx){ if(!MD.cur||opVisualActive()&&S.kart!==CLV) return; const i=Math.floor(nx*MD.N)%MD.N, a=MD.cur, N=MD.N; let v=0; while(v===a[(i-1+N)%N]||v===a[i]||v===a[(i+1)%N]) v++; a[i]=v; }
+function mdDisturb(nx){ if(FELD.on&&FELD.s) return; if(!MD.cur||opVisualActive()&&S.kart!==CLV) return; const i=Math.floor(nx*MD.N)%MD.N, a=MD.cur, N=MD.N; let v=0; while(v===a[(i-1+N)%N]||v===a[i]||v===a[(i+1)%N]) v++; a[i]=v; }
 const FS_MD=`#version 300 es
 precision highp float; precision highp int; uniform highp sampler2D uMd; uniform ivec2 uMdN; uniform int uHead; uniform float uCpx, uFrac; out vec4 o;
 uint mh(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
@@ -1990,7 +1992,7 @@ in automatic mode it inscribes actual operative events; otherwise it follows the
 a sign becomes like its left or right neighbour, stays, or becomes new. values are only names:
 which sign stands for which value (the 'belegung') can be renamed without changing the structure —
 when the row returns to a configuration it already had, one name is changed: the same kenogram, written otherwise. */
-function tkRow(t,h,y){
+function tkRow(t,h,y){ const y_=y;
 const cw=h*1.18, n=Math.max(6,Math.floor(W*.92/cw)), x0=(W-n*cw)/2;
 let R_=TK.row;
 if(!R_||R_.n!==n||Math.abs(R_.h-h)>1){ const bel=[...Array(8)].map((_,i)=>word(WC[i%5]));
@@ -1998,6 +2000,8 @@ R_=TK.row={n,h,v:Uint8Array.from({length:n},()=>Math.floor(Math.random()*3)),bel
 R_.cells=[...R_.v].map((v,i)=>tkCell({},bel[v],x0+i*cw,y,h,cw,t-9)); }
 R_.cells.forEach((c,i)=>{ c.x=x0+i*cw; c.y=y; });
 if(t<R_.next) return; R_.next=t+(60/bpm())*(3+Math.random()*3);
+if(FELD.on&&FELD.s&&FELD.a>.05){ const s=FELD.s, y=(FELD.scan=(FELD.scan+1)%s.rows), lab=new Map();   /* the line writes the field, row by row */
+for(let i=0;i<n;i++){ const v=s.v[y*s.cols+Math.min(s.cols-1,Math.floor(i*s.cols/n))], id=v<0?null:R_.bel[(lab.has(v)?lab.get(v):(lab.set(v,lab.size),lab.get(v)))%8]; if(id!==R_.cells[i].id) tkCell(R_.cells[i],id,R_.cells[i].x,y_,h,cw,t+i*.03); } return; }
 const q=opVisualActive()&&S.kart!==CLV?SV_MACHINE.inscription(0,n):null;
 if(q&&R_.opKey===q.id+':'+q.event)return;R_.opKey=q?q.id+':'+q.event:null;
 const o=q?Uint8Array.from(q.rows[0]):automatNext(R_.v,8,clavRule());
@@ -2005,8 +2009,9 @@ const sig=SV_OPERATIVE.canonical(o).join(''); if(R_.seen.has(sig)){ const k=o[Ma
 R_.seen.set(sig,1); if(R_.seen.size>40) R_.seen.delete(R_.seen.keys().next().value);
 for(let i=0;i<n;i++){ const id=R_.bel[o[i]]; if(id!==R_.cells[i].id) tkCell(R_.cells[i],id,R_.cells[i].x,y,h,cw,t+i*.03); }
 R_.v=o; }
-function tkCell(c,id,x,y,h,cw,t){ const o=tkW(id), s=h/RMETA.ch, w=(o[1]-o[0])*s;
-if(c.id!=null){ c.old=c.id; c.oo0=c.o0; c.oo1=c.o1; c.ow=c.nw; }
+function tkCell(c,id,x,y,h,cw,t){ if(c.id!=null){ c.old=c.id; c.oo0=c.o0; c.oo1=c.o1; c.ow=c.nw; } else c.old=null;
+if(id==null){ c.id=null; c.x=x; c.y=y; c.h=h; c.tc=t; return c; }
+const o=tkW(id), s=h/RMETA.ch, w=(o[1]-o[0])*s;
 c.id=id; c.o0=o[0]; c.o1=o[1]; c.nw=(cw-w)/2; c.x=x; c.y=y; c.h=h; c.tc=t; return c; }
 /* ---------- protokoll des kerns (oben) ----------
 the upper line writes down what the operative core actually does, word by word, left to right:
@@ -2018,6 +2023,13 @@ let P_=TK.pr; if(!P_){ P_=TK.pr={x:W*.04,words:[],last:null,rev:new Map(),next:0
 TK.st={words:P_.words,end:P_.end||1e9};
 if(P_.end&&t>P_.end){ P_.words.length=0; P_.x=W*.04; P_.end=0; TK.st.end=1e9; }
 if(t<P_.next||P_.end) return; P_.next=t+1;
+if(FELD.on&&FELD.s&&FELD.a>.05){ const s_=th/RMETA.ch, put=(id,a)=>{ const o=tkW(id), w=(o[1]-o[0])*s_; P_.words.push({id,o0:o[0],o1:o[1],w,x:P_.x,y:ty,h:th,t0:t,a}); P_.x+=w+th*.06; };
+for(const e of FELD.log.splice(0)){
+if(e.op==='regel'){ e.rule.forEach((c,g)=>put(LEX[g][c%LEX[g].length].id,1)); P_.x+=th*.7; }
+else if(e.op==='verwerfung') P_.x+=th*.9;
+else if(e.op==='dissemination'||e.op==='organisation'){ P_.end=t+5; TK.st.end=P_.end; break; }
+if(P_.x>W*.96){ P_.end=t+6; TK.st.end=P_.end; break; } }
+return; }
 const sn=SV_MACHINE.snapshot(), st=sn.stats, L=P_.last; P_.last={...st};
 if(!L) { sn.sites.forEach(x=>P_.rev.set(x.id,x.revision)); return; }
 const s=th/RMETA.ch, put=(id,a)=>{ const o=tkW(id), w=(o[1]-o[0])*s; P_.words.push({id,o0:o[0],o1:o[1],w,x:P_.x,y:ty,h:th,t0:t,a}); P_.x+=w+th*.06; };
@@ -2055,87 +2067,253 @@ idx= m===0?c : m===1?(pool.find(x=>x!==c)??c) : m===2?l : m===3?c : (pool.find(x
 if(idx==null) return; edgePlace(a,idx,t);
 if(EDGE.chi) EDGE.turn=b;
 }
-/* ---------- kenoschrift 2: the figure is its operation ----------
-a few large marks on a coarse lattice; an empty place is unmarked. three marks in a line form a figure,
-and what a figure does can be seen in it — its operation repeats its own form:
-· aaa  continue:     the row grows on in its own direction
-· aba  mirror:       the middle becomes an axis; what lies beyond one end appears beyond the other
-· aab  push:         the deviant one is passed outward, it moves away
-· abb  draw in:      the pair takes the single one into itself — it becomes like them
-· abc  distinguish:  the middle opens a new place beside the line, with a new mark
-and after spencer-brown: two equal marks side by side may condense into one;
-a mark enclosed on all four sides by one and the same mark is crossed back into the unmarked.
-marks are never just replaced: they are copied, moved, mirrored — one sees where something comes from.
-the figure that acts lights up. only same / different counts: the signs that stand for the values can be renamed. */
-const KS={on:false,a:0,F:null,cols:0,rows:0,cs:0,marks:[],bel:null,next:0,K:6,acts:[],stats:{steps:0,acts:{}}};
-const KS_OP=['fortsetzen','abstoßen','spiegeln','heranziehen','unterscheiden'];
-function ksIdx(x,y){ return x>=0&&y>=0&&x<KS.cols&&y<KS.rows?y*KS.cols+x:-1; }
-function ksGet(x,y){ const i=ksIdx(x,y); return i<0?-2:KS.F[i]; }
-function ksMarkAt(x,y){ return KS.marks.find(m=>m.x===x&&m.y===y&&!m.dying); }
-function ksPut(x,y,v,fx,fy,t){ const i=ksIdx(x,y); if(i<0) return null; KS.F[i]=v; const m={x,y,v,fx:fx??x,fy:fy??y,t0:t,born:t}; KS.marks.push(m); return m; }
-function ksKill(m,tx,ty,t){ if(!m) return; KS.F[ksIdx(m.x,m.y)]=-1; m.dying=t; m.fx=m.x; m.fy=m.y; if(tx!=null){ m.x=tx; m.y=ty; } m.t0=t; }
-function ksMove(m,x,y,t){ KS.F[ksIdx(m.x,m.y)]=-1; m.fx=m.x; m.fy=m.y; m.x=x; m.y=y; m.t0=t; KS.F[ksIdx(x,y)]=m.v; }
-function ksSeed(t){ const C=KS.cols,R_=KS.rows, d=Math.random()<.5?[1,0]:[0,1], x=1+Math.floor(Math.random()*(C-4)), y=1+Math.floor(Math.random()*(R_-3));
-const forms=[[0,0,0],[0,1,0],[0,0,1],[0,1,1],[0,1,2]], f=forms[Math.floor(Math.random()*5)], base=Math.floor(Math.random()*3);
-f.forEach((v,k)=>{ const xx=x+d[0]*k, yy=y+d[1]*k; if(ksGet(xx,yy)===-1) ksPut(xx,yy,(v+base)%KS.K,null,null,t); }); }
-function ksInit(){
-const rows=7, cs=Math.min(H*.9/rows, W*.94/7), cols=Math.max(7,Math.floor(W*.94/cs));
-KS.rows=rows; KS.cols=cols; KS.cs=cs; KS.x0=(W-cols*cs)/2; KS.y0=(H-rows*cs)/2; KS.key=W+'x'+H;
-KS.F=new Int16Array(cols*rows).fill(-1); KS.marks=[];
-if(!KS.bel) KS.bel=[...Array(KS.K)].map((_,i)=>word(WC[i%5]));
-const t=now(); for(let k=0;k<4;k++) ksSeed(t); }
-function ksFigures(){ const out=[], C=KS.cols, R_=KS.rows;
-for(let y=0;y<R_;y++) for(let x=0;x<C;x++) for(const d of [[1,0],[0,1]]){
-const a=ksGet(x,y), b=ksGet(x+d[0],y+d[1]), c=ksGet(x+2*d[0],y+2*d[1]);
-if(a>=0&&b>=0&&c>=0) out.push({x,y,d,v:[a,b,c],g:pat(a,b,c)}); }
+/* ---------- feld: the polycontextural architecture of sv ----------
+one field of inscriptions, read at four places at once. no place is above the others.
+· inscription: a place in the field, a kenom (a name with no meaning of its own — only same / different counts), a genealogy.
+renaming every kenom changes no run (tested: FELD.test.rename). a fresh value is fresh against field and archive.
+· four places (contextures), each classical inside — one reading, one order operator → operand, one operation, its own time:
+F  form       reads figures (three marks on a line)        figure → its neighbour places   continue aaa · push aab · mirror aba · draw in abb · distinguish abc
+I  inhalt     reads kenograms without place                kenogram → naming               condense · cross back (spencer-brown) · rename
+C  code       reads five figures as a rule table           rule → windows elsewhere        morphoDM, applied away from where it is written
+U  umsetzung  reads age and the archive                    present → past                  persist · weather · re-read the past
+· proemial ring: what is operator at one place is operand at the next — the figure (F) is read as text (C),
+the rule (C) is a kenogram (I), the naming (I) ages (U), the rewritten past (U) is the material the figures act on (F).
+inside a place: order. between places: exchange. (the ring over four places is our formulation of kaehr's chiasm.)
+· loci: every place is distributed over territories of the field, each locus with its own parameters.
+offers that meet at one place in one moment: the same result is accepted; different results are rejected —
+the place becomes different from everything offered (transjunction), and at the seam a new locus may be founded (dissemination).
+loci that have become the same merge. territories breathe with accepted and rejected offers.
+· own time: a locus steps only when its reading finds a difference to its last reading. without difference its time stands.
+the only clock from outside is the wearing of the material (the classical rest: the device's time).
+· re-entry: no place applies its operation to its own result in the same role; a result returns only through the other places.
+· retrograde: U confirms what the past (archive, lag k) confirms — trans(CA(t−k), CA(t)) — and it rewrites the past:
+a configuration that returns is re-read with the code that holds now and overwritten (wiederlesen);
+an organisation writes its form into the place of its first appearance (rückgründung); worn inscriptions go to the edge (freigabe).
+the archive is the ground of the picture (space-time bands); one sees the past change.
+· organisation: a local configuration (up to renaming and shift) that persists, exchanges its material, and is produced by at least two places.
+organisations appear as the big signs. the layers of sv are views of this one process. */
+const FP=['F','I','C','U'], FBIT={F:1,I:2,C:4,U:8}, F_K=8192, F_READ=[1,0,3,2,3];
+const FELD={on:true,a:0,s:null,silent:false,key:'',x0:0,y0:0,cs:0,ghosts:[],log:[],scan:0,lastVoice:0};
+function fr(s){ let a=s.seed=(s.seed+0x6D2B79F5)|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }
+function fI(s,x,y){ return x>=0&&y>=0&&x<s.cols&&y<s.rows?y*s.cols+x:-1; }
+function fV(s,x,y){ const i=fI(s,x,y); return i<0?-2:s.v[i]; }
+function fCanon(s,cells,vals){ const V=vals||s.v, m=new Map(); let h=''; for(const i of cells){ const v=i<0?-2:V[i]; if(v===-2){ h+='#'; continue; } if(v<0){ h+='.'; continue; } if(!m.has(v)) m.set(v,m.size); h+=String.fromCharCode(97+m.get(v)); } return h; }
+function fUsed(s){ const u=new Uint8Array(F_K); for(const v of s.v) if(v>=0) u[v]=1; for(const E of s.arch) for(const v of E.v) if(v>=0) u[v]=1; return u; }   /* fresh against the field and its whole archive: renaming cannot tell */
+function fFresh(s,ex){ const u=s.used||(s.used=fUsed(s));
+for(let v=0;v<F_K;v++) if(!u[v]&&!ex.includes(v)){ u[v]=1; return v; }
+for(let v=0;v<F_K;v++) if(!ex.includes(v)) return v; return 0; }
+function fHash(id){ return [((Math.imul(id,2654435761)>>>0)%1000)/1000-.5,((Math.imul(id,1597334677)>>>0)%1000)/1000-.5,((Math.imul(id,3812015801)>>>0)%1000)/1000]; }
+function fLocus(s,p,x,y,w){ const l={p,x,y,w,ok:0,no:0,last:'',next:0,per:(p==='F'?.5:.8)+fr(s)*(p==='F'?.8:1.4),seen:[],use:[0,0,0,0,0],born:s.T};
+if(p==='F'){ l.dirs=1+Math.floor(fr(s)*3); l.fw=fr(s)<.5?1:-1; }
+if(p==='I'){ l.bel={}; l.big={}; l.dens=.24+fr(s)*.18; }
+if(p==='C'){ l.rule=F_READ.slice(); l.ord=Math.floor(fr(s)*4); }
+if(p==='U'){ l.life=18+fr(s)*22; l.lag=2+Math.floor(fr(s)*4); l.reread=-9; }
+return l; }
+function fBel(l,v){ return l.bel[v]??(l.bel[v]=word(WC[v%5])); }
+function fBig(l,v){ return l.big[v]??(l.big[v]=Math.floor(Math.random()*META.n)); }
+function fTerr(s,p){ const L=s.loci[p], n=s.cols*s.rows, T=new Int8Array(n);
+for(let i=0;i<n;i++){ const x=i%s.cols+.5, y=(i/s.cols|0)+.5; let b=0,bd=1e9; for(let k=0;k<L.length;k++){ const l=L[k], d=Math.hypot(x-l.x,y-l.y)/l.w; if(d<bd){ bd=d; b=k; } } T[i]=b; }
+s.terr[p]=T; }
+function fLoc(s,p,i){ return s.loci[p][s.terr[p][i]]; }
+function fCells(s,p,k){ const T=s.terr[p], out=[]; for(let i=0;i<T.length;i++) if(T[i]===k) out.push(i); return out; }
+function fCount(s){ let n=0; for(const v of s.v) if(v>=0) n++; return n; }
+function fEvent(s,op,i,p,extra){ s.st.ev[op]=(s.st.ev[op]||0)+1; if(!FELD.silent&&s===FELD.s){ FELD.log.push({op,i,p,...extra}); if(FELD.log.length>40) FELD.log.shift(); } }
+function fNew(s,i,v,o){ const id=s.nid++, h=fHash(id), src=o.src>=0?o.src:i;
+return {id,born:s.T,conf:s.T,pm:(FBIT[o.p]||0)|(o.pm||0),fx:src%s.cols,fy:src/s.cols|0,t0:s.T,jx:h[0],jy:h[1],js:h[2],sid:null,osid:null,st:-9,lit:s.T,org:-9}; }
+function fApply(s,i,o){ const cur=s.v[i];
+if(o.v<0){ if(cur<0) return; const m=s.ins[i];
+if(!FELD.silent&&s===FELD.s&&o.op!=='abstoßen') FELD.ghosts.push({x:i%s.cols,y:i/s.cols|0,to:o.to,sid:m.sid,jx:m.jx,jy:m.jy,js:m.js,t0:s.T,lit:o.op==='verwerfung'});
+if(o.op==='verwittern'&&!FELD.silent&&s===FELD.s) feldRelease(s,i,cur);
+s.ins[i]=null; s.v[i]=-1; return; }
+if(cur<0){ s.v[i]=o.v; s.ins[i]=fNew(s,i,o.v,o); return; }
+const m=s.ins[i]; if(cur!==o.v){ s.v[i]=o.v; m.pm|=(FBIT[o.p]||0)|(o.pm||0); m.lit=s.T; } m.conf=s.T; }
+/* the four places */
+function fFigures(s,cells,dirs){ const out=[];
+for(const i of cells){ const b=s.v[i]; if(b<0) continue; const x=i%s.cols, y=i/s.cols|0;
+for(const d of [[1,0],[0,1]]){ if(!(dirs&(d[0]?1:2))) continue; const a=fV(s,x-d[0],y-d[1]), c=fV(s,x+d[0],y+d[1]);
+if(a>=0&&c>=0) out.push({x,y,d,a,b,c,g:pat(a,b,c)}); } }
 return out; }
-function ksAct(f,t){
-const [dx,dy]=f.d, p=k=>[f.x+dx*k,f.y+dy*k], [a,b,c]=f.v, n=[dy,dx];
-const free=(q)=>ksGet(q[0],q[1])===-1;
-let did=false;
-if(f.g===0){ const q=p(3), r=p(-1);
-const bq=[p(2)[0]+n[0],p(2)[1]+n[1]], bq2=[p(2)[0]-n[0],p(2)[1]-n[1]];
-if(free(q)){ ksPut(q[0],q[1],c,p(2)[0],p(2)[1],t); did=true; } else if(free(r)){ ksPut(r[0],r[1],a,f.x,f.y,t); did=true; }
-else { const bt=free(bq)?bq:free(bq2)?bq2:null; if(bt){ ksPut(bt[0],bt[1],(c+1)%KS.K,p(2)[0],p(2)[1],t); did=true; } } }   /* blocked: it bends, and the bend is a difference */
-else if(f.g===2){ const l=p(-1), r=p(3), vl=ksGet(l[0],l[1]), vr=ksGet(r[0],r[1]);
-if(vl>=0&&vr===-1){ ksPut(r[0],r[1],vl,l[0],l[1],t); did=true; }
-else if(vr>=0&&vl===-1){ ksPut(l[0],l[1],vr,r[0],r[1],t); did=true; }
-else { const s0=[f.x+n[0],f.y+n[1]], s2=[p(2)[0]+n[0],p(2)[1]+n[1]], v0=ksGet(s0[0],s0[1]), v2=ksGet(s2[0],s2[1]);
-if(v0>=0&&v2===-1){ ksPut(s2[0],s2[1],v0,s0[0],s0[1],t); did=true; } else if(v2>=0&&v0===-1){ ksPut(s0[0],s0[1],v2,s2[0],s2[1],t); did=true; } } }
-else if(f.g===1){ const q=p(3), m=ksMarkAt(...p(2)); if(m&&free(q)){ ksMove(m,q[0],q[1],t); did=true; } }
-else if(f.g===3){ const m=ksMarkAt(f.x,f.y); if(m){ KS.F[ksIdx(m.x,m.y)]=b; m.old=m.v; m.v=b; m.t0=t; m.fx=m.x; m.fy=m.y; m.turn=t; did=true; } }
-else { const q=[p(1)[0]+n[0],p(1)[1]+n[1]], q2=[p(1)[0]-n[0],p(1)[1]-n[1]], tgt=free(q)?q:free(q2)?q2:null;
-if(tgt){ let v=0; while(v===a||v===b||v===c) v++; ksPut(tgt[0],tgt[1],v,p(1)[0],p(1)[1],t); did=true; } }
-if(did){ KS.acts.push({cells:[p(0),p(1),p(2)],t}); KS.stats.acts[KS_OP[f.g]]=(KS.stats.acts[KS_OP[f.g]]||0)+1; }
-return did; }
-function ksStep(t){
-KS.stats.steps++;
-const pop=KS.marks.filter(m=>!m.dying).length, cap=KS.cols*KS.rows*.32;
-if(Math.random()<.1+.6*Math.max(0,pop/cap-.55)){ const ms=KS.marks.filter(m=>!m.dying).sort(()=>Math.random()-.5);
-for(const m of ms){ const nb=[[1,0],[-1,0],[0,1],[0,-1]].map(d=>[m.x+d[0],m.y+d[1]]), vs=nb.map(q=>ksGet(q[0],q[1]));
-if(vs.every(v=>v>=0&&v===vs[0])&&vs[0]!==m.v){ ksKill(m,null,null,t); KS.stats.acts.aufheben=(KS.stats.acts.aufheben||0)+1; break; }
-const k=nb.findIndex((q,i)=>vs[i]===m.v); if(k>=0){ ksKill(m,nb[k][0],nb[k][1],t); KS.stats.acts.verdichten=(KS.stats.acts.verdichten||0)+1; break; } } }
-if(pop<5) ksSeed(t);
-const use=g=>KS.stats.acts[KS_OP[g]]||0, figs=ksFigures().map(f=>({f,k:use(f.g)+Math.random()*3})).sort((a,b)=>a.k-b.k).map(o=>o.f); let n=0;
-for(const f of figs){ if(n>=2) break; if(pop>cap&&(f.g===0||f.g===4)) continue; if(ksAct(f,t)) n++; }
-if(!n) ksSeed(t);
-KS.marks=KS.marks.filter(m=>!m.dying||t-m.dying<2); KS.acts=KS.acts.filter(a=>t-a.t<2.5); }
-function ksTick(t,dt){
-KS.a+=((KS.on?1:0)-KS.a)*Math.min(1,dt*.4); if(KS.a<.002){ KS.a=0; return; }
-if(!KS.F||KS.key!==W+'x'+H) ksInit();
-if(t>=KS.next&&!(typeof SYNC!=='undefined'&&SYNC.quiet)){ KS.next=t+(60/bpm())*(2+P.dauer.v*3); ksStep(t); } }
-function ksDraw(t,put){ if(!KS.F) return; const cs=KS.cs, h=cs*.78, ez=x=>{ x=Math.max(0,Math.min(1,x)); return x*x*(3-2*x); };
-const pos=(gx,gy)=>[KS.x0+gx*cs+cs/2, KS.y0+(KS.rows-1-gy)*cs+cs/2];
-const lit=new Set(); KS.acts.forEach(a=>{ if(t-a.t<1.6) a.cells.forEach(c=>lit.add(c[0]+','+c[1])); });
-KS.marks.forEach(m=>{ const e=ez((t-m.t0)/1.3), [ax,ay]=pos(m.fx,m.fy), [bx,by]=pos(m.x,m.y), x=ax+(bx-ax)*e, y=ay+(by-ay)*e;
-const al=(m.dying?1-ez((t-m.dying)/1.6):1)*Math.min(1,ez((t-m.born)/.9)+.0);
-const one=(v,a)=>{ if(a<.01) return; const id=KS.bel[v], o=tkW(id), w=(o[1]-o[0])*h/RMETA.ch; put(x-w/2,y-h/2,h,id,KS.a*a,o[0],o[1],true);
-if(lit.has(m.x+','+m.y)&&!m.dying) put(x-w/2,y-h/2,h,id,KS.a*a*.9,o[0],o[1],false); };
-if(m.turn&&m.old!=null&&t-m.turn<1.3){ one(m.old,al*(1-e)); one(m.v,al*e); } else one(m.v,al); }); }
-function ksClick(px,py){ if(!KS.on||!KS.F) return false; const x=Math.floor((px-KS.x0)/KS.cs), y=KS.rows-1-Math.floor((py-KS.y0)/KS.cs);
-if(ksIdx(x,y)<0) return false; const t=now(), m=ksMarkAt(x,y);
-if(m) ksKill(m,null,null,t); else { const w=[ksGet(x-1,y),ksGet(x+1,y),ksGet(x,y-1),ksGet(x,y+1)]; let v=0; while(w.includes(v)&&v<KS.K-1) v++; ksPut(x,y,v,null,null,t); }
-return true; }
+function fForm(s,l,cells,O){ const figs=fFigures(s,cells,l.dirs); if(!figs.length) return;
+figs.forEach(f=>f.k=l.use[f.g]+fr(s)*2); figs.sort((a,b)=>a.k-b.k);
+let n=0; for(const f of figs){ if(n>=3) break; if(fFormOp(s,f,l,O)){ l.use[f.g]++; n++; } } }
+function fFormOp(s,f,l,O){ if(f.g!==1&&f.g!==3&&fr(s)<(s.dens-.34)*5) return false;   /* a full field: what would add gives way */
+const [dx,dy]=f.d, nx=dy, ny=dx, P=k=>[f.x+dx*k,f.y+dy*k], free=q=>fV(s,q[0],q[1])===-1, I_=q=>fI(s,q[0],q[1]);
+const A=P(-1), B=P(0), C=P(1), pm=q=>{ const m=s.ins[I_(q)]; return m?m.pm:0; }, off=(q,v,src,op,extra)=>O.push({i:I_(q),v,p:'F',l,op,src:I_(src),pm:pm(src),...extra});
+if(f.g===0){ const e=l.fw>0?C:A, e2=l.fw>0?A:C, q=l.fw>0?P(2):P(-2), r=l.fw>0?P(-2):P(2);
+if(free(q)){ off(q,f.c,e,'fortsetzen'); return true; } if(free(r)){ off(r,f.a,e2,'fortsetzen'); return true; }
+for(const sg of [1,-1]){ const bq=[e[0]+nx*sg,e[1]+ny*sg]; if(free(bq)){ off(bq,f.c,e,'biegen'); return true; } } return false; }
+if(f.g===2){ const la=P(-2), rc=P(2), vl=fV(s,la[0],la[1]), vr=fV(s,rc[0],rc[1]);
+if(vl>=0&&vr===-1){ off(rc,vl,la,'spiegeln'); return true; } if(vr>=0&&vl===-1){ off(la,vr,rc,'spiegeln'); return true; }
+for(const sg of [1,-1]){ const s0=[A[0]+nx*sg,A[1]+ny*sg], s2=[C[0]+nx*sg,C[1]+ny*sg], v0=fV(s,s0[0],s0[1]), v2=fV(s,s2[0],s2[1]);
+if(v0>=0&&v2===-1){ off(s2,v0,s0,'spiegeln'); return true; } if(v2>=0&&v0===-1){ off(s0,v2,s2,'spiegeln'); return true; } }
+for(const sg of [1,-1]){ const ax=[B[0]+nx*sg,B[1]+ny*sg]; if(free(ax)){ off(ax,f.b,B,'achse'); return true; } } return false; }
+if(f.g===1){ let q=P(2); if(!free(q)){ q=[C[0]+nx,C[1]+ny]; if(!free(q)) q=[C[0]-nx,C[1]-ny]; } if(!free(q)) return false;
+off(q,f.c,C,'abstoßen'); O.push({i:I_(C),v:-1,p:'F',l,op:'abstoßen',src:-1,to:I_(q)}); return true; }
+if(f.g===3){ off(A,f.b,B,'heranziehen'); return true; }
+const q=[[f.x+nx,f.y+ny],[f.x-nx,f.y-ny],[A[0]+nx,A[1]+ny],[C[0]-nx,C[1]-ny]].find(free); if(!q) return false;
+off(q,fFresh(s,[f.a,f.b,f.c]),B,'unterscheiden'); return true; }
+function fInhalt(s,l,cells,O){
+for(const i of cells){ const v=s.v[i]; if(v<0) continue; const x=i%s.cols, y=i/s.cols|0, w=[fV(s,x+1,y),fV(s,x-1,y),fV(s,x,y+1),fV(s,x,y-1)];
+if(w[0]>=0&&w.every(u=>u===w[0])&&w[0]!==v){ O.push({i,v:-1,p:'I',l,op:'aufheben',src:-1}); break; } }
+const dens=cells.filter(i=>s.v[i]>=0).length/Math.max(1,cells.length);
+if(dens>l.dens*.5||fr(s)<.5){ const pairs=[]; for(const i of cells){ const v=s.v[i]; if(v<0) continue; const x=i%s.cols, y=i/s.cols|0;
+for(const d of [[1,0],[0,1]]){ const j=fI(s,x+d[0],y+d[1]); if(j>=0&&s.v[j]===v) pairs.push([i,j]); } }
+for(let q=0;q<(dens>l.dens?2:1)&&pairs.length;q++){ const [i,j]=pairs.splice(Math.floor(fr(s)*pairs.length),1)[0]; O.push({i,v:-1,p:'I',l,op:'verdichten',src:-1,to:j}); O.push({i:j,v:s.v[j],p:'I',l,op:'verdichten',src:-1}); } }
+const sig=fCanon(s,cells); if(l.seen.includes(sig)){ const vs=cells.map(i=>s.v[i]).filter(v=>v>=0), k=vs.length?vs[Math.floor(fr(s)*vs.length)]:0; l.bel[k]=word(WC[Math.floor(Math.random()*5)]); l.seen.length=0; fEvent(s,'umbenennen',cells[0],'I'); }
+l.seen.push(sig); if(l.seen.length>40) l.seen.shift(); }
+function fCode(s,l,cells,O){
+const o_=l.ord, figs=fFigures(s,cells,3).sort((a,b)=>o_===0?(a.y-b.y)||(a.x-b.x):o_===1?(a.y-b.y)||(b.x-a.x):o_===2?(a.x-b.x)||(a.y-b.y):(a.x-b.x)||(b.y-a.y)).slice(0,5), rule=l.rule.slice();
+figs.forEach((f,g)=>{ rule[g]=F_READ[f.g]; });
+if(rule.join('')!==l.rule.join('')){ l.rule=rule; fEvent(s,'regel',cells[0],'C',{rule:rule.slice()}); }
+const used=new Set(); figs.forEach(f=>{ for(const k of [-1,0,1]) used.add(fI(s,f.x+f.d[0]*k,f.y+f.d[1]*k)); });
+const cand=cells.filter(i=>!used.has(i)); if(!cand.length) return;
+const full=fCount(s)>s.cols*s.rows*.3, i0=cand[Math.floor(fr(s)*cand.length)], y=i0/s.cols|0, x0=i0%s.cols, k0=s.terr.C[i0];
+for(let k=0;k<4;k++){ const x=x0+k, i=fI(s,x,y); if(i<0||used.has(i)||s.terr.C[i]!==k0) break;
+const w=[fV(s,x-1,y),s.v[i],fV(s,x+1,y)].map(u=>u===-2?-1:u); if(w.every(u=>u<0)) continue; if(full&&w[1]<0) continue;
+const ch=l.rule[pat(w[0],w[1],w[2])], v=ch===0?w[0]:ch===1?w[1]:ch===2?w[2]:fFresh(s,w.filter(u=>u>=0));
+if(v!==s.v[i]){ const src=ch===0?fI(s,x-1,y):ch===2?fI(s,x+1,y):-1; O.push({i,v,p:'C',l,op:'regel',src,pm:src>=0&&s.ins[src]?s.ins[src].pm:0}); } } }
+function fUms(s,l,cells,O){ const A=s.arch, past=A.length>l.lag?A[A.length-1-l.lag]:null; let n=0;
+for(const i of cells){ const v=s.v[i]; if(v<0) continue; const m=s.ins[i];
+const ok=past&&past.v[i]===v; if(ok) m.conf=s.T;
+if(s.T-m.org<3) m.conf=s.T;
+const age=s.T-m.born, unconf=past&&!ok&&age>l.life*(s.T-m.org<3?1:.25);
+if(n<4&&(unconf||s.T-Math.max(m.born,m.conf)>l.life||age>l.life*2.5)){ O.push({i,v:-1,p:'U',l,op:'verwittern',src:-1}); n++; } }
+if(s.T-l.reread>5&&A.length>5){ const sig=fCanon(s,cells); let best=-1, bs=.8;
+for(let e=A.length-4;e>=0;e--){ const o=fCanon(s,cells,A[e].v); let q=0; for(let c=0;c<sig.length;c++) if(sig[c]===o[c]) q++; q/=Math.max(1,sig.length); if(q>bs){ bs=q; best=e; } }
+if(best>=0){ fReread(s,A[best],cells); l.reread=s.T; } } }
+function fReread(s,E,cells){ const C=fLoc(s,'C',cells[0]), V=E.v, nv=Int16Array.from(V);
+for(const i of cells){ const x=i%s.cols, y=i/s.cols|0, g=k=>{ const j=fI(s,x+k,y); return j<0?-1:V[j]; }, w=[g(-1),V[i],g(1)]; if(w.every(u=>u<0)) continue;
+const ch=C.rule[pat(w[0],w[1],w[2])]; nv[i]=ch===0?w[0]:ch===1?w[1]:ch===2?w[2]:fFresh(s,w.filter(u=>u>=0)); }
+E.v=nv; E.re=s.T; s.st.wieder++; fEvent(s,'wiederlesen',cells[0],'U'); if(!FELD.silent&&s===FELD.s) feldBand(E,false); }
+/* offers, mediation, rejection, dissemination */
+function fResolve(s,O){ const by=new Map(); for(const o of O){ let a=by.get(o.i); if(!a) by.set(o.i,a=[]); a.push(o); }
+for(const i of [...by.keys()].sort((a,b)=>a-b)){ const os=by.get(i), vals=[...new Set(os.map(o=>o.v))];
+if(vals.length===1){ fApply(s,i,os[0]); s.st.acc++; os.forEach(o=>o.l.ok++); continue; }
+const x=i%s.cols, y=i/s.cols|0, ex=vals.filter(v=>v>=0); for(const d of [[1,0],[-1,0],[0,1],[0,-1]]){ const w=fV(s,x+d[0],y+d[1]); if(w>=0) ex.push(w); }
+if(s.v[i]>=0) fApply(s,i,{v:-1,op:'verwerfung'});
+fApply(s,i,{v:fFresh(s,ex),p:'',op:'verwerfung',src:-1,pm:os.reduce((a,o)=>a|(FBIT[o.p]||0),0)});
+s.st.rej++; os.forEach(o=>o.l.no++); fEvent(s,'verwerfung',i,'');
+fDisseminate(s,i,os); } }
+function fDisseminate(s,i,os){ const ps=FP.filter(q=>os.some(o=>o.p===q)).sort((a,b)=>s.loci[a].length-s.loci[b].length), p=ps[0]; if(!p) return; const L=s.loci[p]; if(L.length>=6||fr(s)>.5) return;   /* the place with the fewest loci gets the new one */
+const inv=os.filter(o=>o.p===p).map(o=>o.l), base=inv[0], nl=fLocus(s,p,i%s.cols+.5,(i/s.cols|0)+.5,.7);
+if(p==='C'){ const x=i%s.cols, y=i/s.cols|0; nl.rule=base.rule.slice(); nl.ord=(base.ord+1+Math.floor(fr(s)*3))%4; if(inv[1]) for(let k=0;k<5;k+=2) nl.rule[k]=inv[1].rule[k]; nl.rule[pat(Math.max(-1,fV(s,x-1,y)),s.v[i],Math.max(-1,fV(s,x+1,y)))]=3; }
+if(p==='F'){ nl.dirs=base.dirs===3?(fr(s)<.5?1:2):3; nl.fw=-base.fw; }
+if(p==='I'){ nl.bel={...base.bel}; nl.big={...base.big}; const k=s.v[i]>=0?s.v[i]:0; nl.bel[k]=word(WC[Math.floor(Math.random()*5)]); nl.dens=base.dens; }
+if(p==='U'){ nl.life=base.life*(.7+fr(s)*.6); nl.lag=1+Math.floor(fr(s)*5); }
+L.push(nl); fTerr(s,p); s.st.diss++; fEvent(s,'dissemination',i,p); }
+function fSame(p,a,b,T){ if(T-a.born<30||T-b.born<30) return false; return p==='C'?a.rule.join('')===b.rule.join('')&&a.ord===b.ord:p==='F'?a.dirs===b.dirs&&a.fw===b.fw:p==='U'?a.lag===b.lag&&Math.abs(a.life-b.life)<6:false; }
+function fBreathe(s){ for(const p of FP){ const L=s.loci[p]; let ch=false;
+for(const l of L) if(l.ok||l.no){ l.w=Math.max(.35,Math.min(2.6,l.w*(1+.015*l.ok-.03*l.no))); l.ok=l.no=0; ch=true; }
+for(let a=0;a<L.length;a++) for(let b=a+1;b<L.length;b++) if(fSame(p,L[a],L[b],s.T)){ L[a].w=Math.max(L[a].w,L[b].w); L.splice(b,1); b--; s.st.merge++; ch=true; }
+if(ch) fTerr(s,p);
+const has=new Set(s.terr[p]); let gone=false; for(let k=L.length-1;k>=0&&L.length>1;k--) if(!has.has(k)){ L.splice(k,1); gone=true; }
+if(gone) fTerr(s,p); } }
+/* archive and organisations */
+function fSnap(s){ const E={id:++s.snapN,T:s.T,v:Int16Array.from(s.v),md:-1}; s.arch.push(E); if(s.arch.length>32) s.arch.shift();
+if(!FELD.silent&&s===FELD.s) feldBand(E,true); fOrgs(s); }
+function fOrgs(s){ const seen=new Map();
+for(let i=0;i<s.v.length;i++){ if(s.v[i]<0) continue; const x=i%s.cols, y=i/s.cols|0, cells=[]; let marks=0;
+for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const j=fI(s,x+dx,y+dy); cells.push(j); if(j>=0&&s.v[j]>=0) marks++; }
+if(marks<3) continue; const key=fCanon(s,cells); let o=seen.get(key); if(!o) seen.set(key,o={cells:[],ids:[],pm:0,marks});
+o.cells.push(i); for(const j of cells) if(j>=0&&s.ins[j]){ o.ids.push(s.ins[j].id); o.pm|=s.ins[j].pm; } }
+for(const [k,o] of s.orgs){ o.hist.push(seen.has(k)?1:0); if(o.hist.length>12) o.hist.shift(); }
+for(const [k,c] of seen){ let o=s.orgs.get(k); if(!o){ o={hist:[1],ids:[],pm:0,first:s.T,est:false,cells:[],marks:c.marks}; s.orgs.set(k,o); }
+o.cells=c.cells; for(const id of c.ids) if(!o.ids.includes(id)) o.ids.push(id); if(o.ids.length>120) o.ids.splice(0,o.ids.length-120); o.pm|=c.pm; }
+let n=0;
+for(const [k,o] of [...s.orgs]){ const pres=o.hist.reduce((a,b)=>a+b,0), places=[1,2,4,8].filter(b=>o.pm&b).length;
+if(pres===0&&o.hist.length>=12){ if(o.est&&s===FELD.s) feldOrgEnd(o); s.orgs.delete(k); continue; }
+if(!o.est&&o.hist.length>=8&&pres>=7&&o.ids.length>=o.marks+3&&places>=2){ o.est=true; s.st.orgTotal++; fRueck(s,o); fEvent(s,'organisation',o.cells[0],'');
+if(!FELD.silent&&s===FELD.s) feldOrgBegin(s,o); }
+if(o.est&&pres>0){ n++; for(const i of o.cells) for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const j=fI(s,i%s.cols+dx,(i/s.cols|0)+dy); if(j>=0&&s.ins[j]) s.ins[j].org=s.T; } } }
+s.st.org=n; }
+function fRueck(s,o){ const E=s.arch.find(e=>e.T>=o.first-.01); if(!E||!o.cells.length) return; const i=o.cells[0], x=i%s.cols, y=i/s.cols|0;
+for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const j=fI(s,x+dx,y+dy); if(j>=0) E.v[j]=s.v[j]; }
+E.re=s.T; s.st.rueck++; if(!FELD.silent&&s===FELD.s) feldBand(E,false); }
+/* outside: seeds when almost nothing is left, and what the rest of the picture writes in */
+function fSeed(s){ const d=fr(s)<.5?[1,0]:[0,1], x=1+Math.floor(fr(s)*(s.cols-4)), y=1+Math.floor(fr(s)*(s.rows-3)), f=[[0,0,0],[0,1,0],[0,0,1],[0,1,1],[0,1,2]][Math.floor(fr(s)*5)], vals=[];
+f.forEach((k,j)=>{ if(vals[k]==null) vals[k]=fFresh(s,vals.filter(v=>v!=null)); const i=fI(s,x+d[0]*j,y+d[1]*j); if(i>=0&&s.v[i]<0) fApply(s,i,{v:vals[k],p:'',op:'keim',src:-1}); });
+fEvent(s,'keim',fI(s,x,y),''); }
+function fStep(s,dt){ s.T+=dt; s.used=fUsed(s); s.dens=fCount(s)/s.v.length; const O=[]; let uT=false;
+for(const p of FP){ if(s.knock===p) continue; const L=s.loci[p];
+for(let k=0;k<L.length;k++){ const l=L[k]; if(s.T<l.next) continue; const cells=fCells(s,p,k); if(!cells.length) continue;
+let sig=fCanon(s,cells);
+if(p==='U'&&cells.some(i=>s.v[i]>=0&&(s.T-Math.max(s.ins[i].born,s.ins[i].conf)>l.life||s.T-s.ins[i].born>l.life*2.5))) sig+='!'+Math.floor(s.T);
+if(sig===l.last) continue;
+l.last=sig; l.next=s.T+l.per; s.st.tick[p]++;
+if(p==='F') fForm(s,l,cells,O); else if(p==='I') fInhalt(s,l,cells,O); else if(p==='C') fCode(s,l,cells,O); else { fUms(s,l,cells,O); uT=true; } } }
+if(O.length) fResolve(s,O);
+fBreathe(s);
+if(uT&&s.T-s.lastSnap>=1.2){ s.lastSnap=s.T; fSnap(s); }
+if(fCount(s)<10&&s.T-s.lastSeed>3){ s.lastSeed=s.T; fSeed(s); }
+s.st.steps++; }
+function fMake(cols,rows,seed){ const s={cols,rows,seed:seed|0,T:0,v:new Int16Array(cols*rows).fill(-1),ins:Array(cols*rows).fill(null),nid:1,snapN:0,
+loci:{F:[],I:[],C:[],U:[]},terr:{},arch:[],orgs:new Map(),lastSnap:-9,lastSeed:-9,knock:null,
+st:{steps:0,tick:{F:0,I:0,C:0,U:0},acc:0,rej:0,diss:0,merge:0,wieder:0,rueck:0,org:0,orgTotal:0,ev:{}}};
+const n0={F:2,I:3,C:3,U:2}; for(const p of FP){ for(let k=0;k<n0[p];k++) s.loci[p].push(fLocus(s,p,fr(s)*cols,fr(s)*rows,.8+fr(s)*.5)); fTerr(s,p); }
+for(let k=0;k<9;k++) fSeed(s);
+return s; }
+/* the projections: the layers of sv as views of the field */
+function feldXY(x,y){ return [FELD.x0+(x+.5)*FELD.cs, FELD.y0+(FELD.s.rows-1-y+.5)*FELD.cs]; }
+function feldRelease(s,i,v){ if(typeof RAND==='undefined'||!RAND.on) return; const side=(i%s.cols)<s.cols/2?0:1; EDGE.mem[side].push(fBig(fLoc(s,'I',i),v)); if(EDGE.mem[side].length>16) EDGE.mem[side].shift(); }
+function feldOrgBegin(s,o){ if(P.pz.v<=0||(typeof SYNC!=='undefined'&&SYNC.quiet)) return; let cx=0,cy=0; o.cells.forEach(i=>{ cx+=i%s.cols; cy+=i/s.cols|0; }); cx/=o.cells.length; cy/=o.cells.length;
+const [X,Y]=feldXY(cx,cy), i=o.cells[0], base=Math.min(W,H)*(.12+P.groesse.v*1.5), sc=Math.min(W,H)*(.36+.1*Math.min(3,o.cells.length))/base;
+const v=trigger(fBig(fLoc(s,'I',i),s.v[i]),1,X,Y,40,sc); v.feld=true; v.anchor=true; v.at=3; v.rt=7; o.voice=v; }
+function feldOrgEnd(o){ if(o.voice){ release(o.voice); o.voice=null; } }
+function feldBand(E,append){ if(typeof MD==='undefined'||!MD.history) return; const s=FELD.s, N=MD.N, R=MD.R; if(!MD.own) MD.own=new Int32Array(R).fill(-1);
+if(append){ E.md=(MD.head+1)%R; }
+else if(E.md<0||MD.own[E.md]!==E.id) return;
+const cT=s.terr.C;
+for(let y=0;y<s.rows;y++){ const r=(E.md+y)%R, row=[]; for(let x=0;x<s.cols;x++) row.push(E.v[y*s.cols+x]);
+const lab=new Map(), out=new Uint8Array(N);
+for(let j=0;j<N;j++){ const x=Math.min(s.cols-1,Math.floor(j*s.cols/N)), v=row[x], c=v<0?7:(lab.has(v)?lab.get(v):(lab.set(v,lab.size%7),lab.get(v)));
+const old=MD.history[r*N+j]; out[j]=(c&7)|(!append&&(old&7)!==(c&7)?16:0)|((cT[y*s.cols+x]%3)<<5); }
+MD.history.set(out,r*N); MD.own[r]=E.id; }
+if(append) MD.head=(E.md+s.rows-1)%R; MD.dirty=true; }
+function feldRow(len){ const s=FELD.s; if(!s) return null; const out=[]; let y=Math.floor(Math.random()*s.rows);
+for(let k=0;k<s.rows&&out.length<len;k++,y=(y+1)%s.rows) for(let x=0;x<s.cols&&out.length<len;x++){ const v=s.v[y*s.cols+x]; if(v>=0) out.push(v); }
+return out.length>=2?SV_OPERATIVE.canonical(out):null; }
+function feldInit(){ const rows=H>W*1.15?14:9, cs=Math.min(H*.92/rows,W*.96/16), cols=Math.max(7,Math.floor(W*.96/cs));
+FELD.cs=cs; FELD.x0=(W-cols*cs)/2; FELD.y0=(H-rows*cs)/2; FELD.key=W+'x'+H; FELD.ghosts=[];
+FELD.s=fMake(cols,rows,(Math.random()*1e9)|0); }
+function feldTick(t,dt){
+const quiet=typeof SYNC!=='undefined'&&SYNC.quiet, go=FELD.on&&!quiet;
+FELD.a+=((go?1:0)-FELD.a)*Math.min(1,dt*.4); if(FELD.a<.002){ FELD.a=0; if(!FELD.on) return; }
+if(!FELD.s||FELD.key!==W+'x'+H) feldInit();
+if(!go) return;
+const s=FELD.s;
+for(const v of voices){ if(v.feld||v.typed||v.edge||v.t0<=FELD.lastVoice) continue; const x=Math.floor((v.x-FELD.x0)/FELD.cs), y=s.rows-1-Math.floor((v.y-FELD.y0)/FELD.cs), i=fI(s,x,y);
+if(i>=0&&s.v[i]<0&&Math.random()<.5){ const ex=[fV(s,x-1,y),fV(s,x+1,y),fV(s,x,y-1),fV(s,x,y+1)].filter(u=>u>=0); fApply(s,i,{v:fFresh(s,ex),p:'',op:'umwelt',src:-1}); fEvent(s,'umwelt',i,''); } }
+FELD.lastVoice=Math.max(FELD.lastVoice,...voices.map(v=>v.t0),FELD.lastVoice);
+fStep(s,dt);
+FELD.ghosts=FELD.ghosts.filter(g=>s.T-g.t0<1.8); }
+function feldDraw(t,put){ const s=FELD.s; if(!s) return; const cs=FELD.cs, T=s.T, ez=x=>{ x=Math.max(0,Math.min(1,x)); return x*x*(3-2*x); };
+const one=(sid,X,Y,h,al,ch)=>{ if(sid==null||al<.01) return; const o=tkW(sid), w=(o[1]-o[0])*h/RMETA.ch; put(X-w/2,Y-h/2,h,sid,FELD.a*al,o[0],o[1],ch); };
+for(let i=0;i<s.v.length;i++){ const v=s.v[i]; if(v<0) continue; const m=s.ins[i], sid=fBel(fLoc(s,'I',i),v);
+if(m.sid==null) m.sid=sid; else if(m.sid!==sid){ m.osid=m.sid; m.sid=sid; m.st=T; }
+const e=ez((T-m.t0)/1.2), [ax,ay]=feldXY(m.fx,m.fy), [bx,by]=feldXY(i%s.cols,i/s.cols|0), X=ax+(bx-ax)*e+m.jx*cs*.16, Y=ay+(by-ay)*e+m.jy*cs*.16, h=cs*.7*(.9+.2*m.js);
+const born=ez((T-m.born)/.9), tw=ez((T-m.st)/1.3), lit=1-ez((T-m.lit)/1.4);
+if(m.osid!=null&&tw<1){ one(m.osid,X,Y,h,born*(1-tw),true); one(m.sid,X,Y,h,born*tw,true); } else one(m.sid,X,Y,h,born,true);
+if(lit>.01) one(m.sid,X,Y,h,lit*.9,false); }
+for(const g of FELD.ghosts){ const e=ez((T-g.t0)/1.6), [ax,ay]=feldXY(g.x,g.y), to=g.to!=null?[g.to%s.cols,g.to/s.cols|0]:[g.x,g.y], [bx,by]=feldXY(to[0],to[1]);
+const X=ax+(bx-ax)*e+g.jx*cs*.16, Y=ay+(by-ay)*e+g.jy*cs*.16, h=cs*.7*(.9+.2*g.js); one(g.sid,X,Y,h,1-e,true); if(g.lit) one(g.sid,X,Y,h,(1-e)*.8,false); } }
+function feldClick(px,py){ if(!FELD.on||!FELD.s||FELD.a<.3) return false; const s=FELD.s, x=Math.floor((px-FELD.x0)/FELD.cs), y=s.rows-1-Math.floor((py-FELD.y0)/FELD.cs), i=fI(s,x,y);
+if(i<0) return false; if(s.v[i]>=0) fApply(s,i,{v:-1,op:'außen'}); else { const ex=[fV(s,x-1,y),fV(s,x+1,y),fV(s,x,y-1),fV(s,x,y+1)].filter(u=>u>=0); fApply(s,i,{v:fFresh(s,ex),p:'',op:'außen',src:-1}); }
+fEvent(s,'außen',i,''); return true; }
+function feldMorph(M){ const s=FELD.s; if(!FELD.on||!s) return; const y=Math.floor(Math.random()*s.rows), x=Math.floor(Math.random()*Math.max(1,s.cols-3)), vals=[];
+M.forEach((k,j)=>{ if(vals[k]==null) vals[k]=fFresh(s,vals.filter(v=>v!=null)); const i=fI(s,x+j,y); if(i<0) return; if(s.v[i]>=0) fApply(s,i,{v:-1,op:'außen'}); fApply(s,i,{v:vals[k],p:'',op:'außen',src:-1}); });
+fEvent(s,'außen',fI(s,x,y),''); }
+FELD.test={
+canon(v){ const m=new Map(); return Array.from(v,x=>x<0?-1:(m.has(x)?m.get(x):(m.set(x,m.size),m.get(x)))).join(','); },
+run(s,n,dt=.5){ const sil=FELD.silent; FELD.silent=true; try{ for(let k=0;k<n;k++) fStep(s,dt); } finally{ FELD.silent=sil; } return s; },
+rename(n=200){ const a=structuredClone(FELD.s), b=structuredClone(a), perm=[...Array(F_K).keys()].sort(()=>Math.random()-.5), ap=v=>v<0?v:perm[v];
+b.v=b.v.map(ap); b.arch.forEach(E=>E.v=E.v.map(ap)); let eq=0; const sil=FELD.silent; FELD.silent=true;
+try{ for(let k=0;k<n;k++){ fStep(a,.5); fStep(b,.5); if(FELD.test.canon(a.v)===FELD.test.canon(b.v)) eq++; } } finally{ FELD.silent=sil; } return {schritte:n,gleich:eq}; },
+knock(p,n=200){ const a=structuredClone(FELD.s), b=structuredClone(a); b.knock=p; FELD.test.run(a,n); FELD.test.run(b,n); return {ort:p,gleich:FELD.test.canon(a.v)===FELD.test.canon(b.v)}; },
+retro(n=300){ const a=FELD.test.run(structuredClone(FELD.s),200), b=structuredClone(a); if(b.arch.length<7) return null;
+for(const E of b.arch.slice(-6)) for(let i=0;i<E.v.length;i++) if(E.v[i]>=0&&i%2===0) E.v[i]=fFresh(b,[E.v[i]]);
+let diff=0; const sil=FELD.silent; FELD.silent=true; try{ for(let k=0;k<n;k++){ fStep(a,.5); fStep(b,.5); if(FELD.test.canon(a.v)!==FELD.test.canon(b.v)) diff++; } } finally{ FELD.silent=sil; }
+return {schritte:n,verschieden:diff}; },
+live(n=600){ const a=FELD.test.run(structuredClone(FELD.s),n); return {...a.st,loci:Object.fromEntries(FP.map(p=>[p,a.loci[p].length])),marken:fCount(a)}; } };
 /* ---------- loop ---------- */
 /* ---------- immanenz: local mediation, not a rendered material ----------
 Each inscription family has its own observation and retention field.
@@ -2192,7 +2370,7 @@ requestAnimationFrame(loop); WD.f=performance.now();
 const pn=performance.now(), fps=15+Math.round(P.bildrate.v*45);
 if(pn-lastFrameP<1000/fps-2) return; lastFrameP=pn;
 if(HALT.hold||performance.now()<HALT.until) return;
-resize(); const t=now(); MIL.step(t); patchPre(); genStep(t); orgLayers(t); edgeTick(t); ksTick(t,Math.min(.1,Math.max(0,t-(KS.lt||t)))); KS.lt=t; patchTick(t); plasticSession(); LFO.tick(); freeTick(t); efTick(t); { const dt=Math.min(.1,t-(TK.lt||t)); TK.lt=t; tkTick(t,dt); tkDraw(t); }
+resize(); const t=now(); MIL.step(t); patchPre(); genStep(t); orgLayers(t); edgeTick(t); feldTick(t,Math.min(.1,Math.max(0,t-(FELD.lt||t)))); FELD.lt=t; patchTick(t); plasticSession(); LFO.tick(); freeTick(t); efTick(t); { const dt=Math.min(.1,t-(TK.lt||t)); TK.lt=t; tkTick(t,dt); tkDraw(t); }
 if(TX.lines.flat().length && t-TX.last>40){ TX.lines.flat().forEach(c=>c&&release(c)); TX.lines=[[]]; }
 const dtK=Math.min(.1,t-(KT.lt||t)); KT.lt=t;
 if(P.pk.v>0){ if(S.mode===8) ktTick(t,dtK); else kmTick(t,dtK); }
@@ -2502,6 +2680,7 @@ const dt=Math.min(.1,Math.max(0,t-(SETZ.lt||t))); SETZ.lt=t; if(!dt) return;
 setzFourses(dt); const fired=setzRollz(dt);
 SETZ.fired=SETZ.fired.filter(x=>t-x.t<.6); fired.forEach(i=>SETZ.fired.push({i,t}));
 if(!fired.length) return;
+if(FELD.on&&FELD.s&&FELD.a>.05) return;   /* with the field on, big signs are its organisations */
 if(P.pz.v<=0||(typeof SYNC!=='undefined'&&SYNC.quiet)||TX.lines.flat().length) return;
 const live=voices.filter(v=>v.tr==null&&!v.typed);
 const mass=live.reduce((a,v)=>a+v.sc*v.sc,0);
@@ -2575,6 +2754,7 @@ sec('schriftspuren',[['´','nachrichtenspur unten '+v(TK.on?'an':'aus')],['shift
 sec('rand',[['^','zeichenketten am rand '+v(RAND.on?'an':'aus')],['shift ^','spiegeln über die mittelachse '+v(RAND.mirror?'ja':'nein')],['alt ^ / alt shift ^','andere kette '+v(RAND.L+1)+' / größe']])+
 sec('abdruck',[['shift 9 · alt ↵','eine zeichnung brennt sich übers ganze bild · halten: sie bleibt · los: 12,7 s verblassen']])+
 sec('halten',[['shift leer','alles hält · tippen: ein takt · halten: solange gehalten']])+
+sec('feld',[['F9','vier orte · ein feld '+v(FELD.on?'an':'aus')],['stand',v(FELD.s?('organisationen '+FELD.s.st.org+' · loci '+FP.map(p=>p+FELD.s.loci[p].length).join(' ')+' · verworfen '+FELD.s.st.rej+' · wiedergelesen '+FELD.s.st.wieder+' · rückgegründet '+FELD.s.st.rueck):'–')],['klick','markieren · löschen'],['claviatur','morphogramm einschreiben']])+
 sec('claviatur · galerie',[['→ bis claviatur','nur hier: q w = aaa · e r t = aab · a s d = aba · f g h = abb · y x c v = abc · b würfelt · shift buchstabe schreibt'],['F7','ohne admin: '+v(typeof SYNC!=='undefined'?SYNC.abw:'stille')],['F8','poiesis (abwesenheit im bild, nur generativ) '+v(S.poi?'an':'aus')]])+
 sec('gedächtnis',[['shift 6','standbild '+v(SNAP.list.length+' gehalten')],['shift 7 / 8','überlagerung / anderes bild'],['alt 1–0','szene · shift: halten']])+
 sec('hand',[['links ziehen','spur aus zeichen · shift: größe · alt: streuung · ctrl: dauer'],['mitte','zeichen greifen und verschieben'],['doppelklick / alt leer','kreis aus zeichen'],['rad','nur um den zeiger: größe · shift vierteldrehung · alt stärke · ctrl dauer · alt shift fein'],['zwei finger','größe · tempo · streuung'],['rechts halten','wolken nur an der hand · rad: weite · shift rad: wie weit zurück'],['alt z / alt a','zeiger '+v(ZG.img?'im bild':'über dem bild')+' / schwillt '+v(S.swell?'ab und zu':'nie')],['alt o · tab · esc','hinweise · vollbild · diese tafel']])+
@@ -2782,15 +2962,15 @@ st.next=t+beat*(it.first?1:.5); }
 else st.end=t+beat*8; }
 }
 }
-function tkDraw(t){ if(TK.a<.002&&TK.ta<.002&&KS.a<.002) return false;
+function tkDraw(t){ if(TK.a<.002&&TK.ta<.002&&FELD.a<.002) return false;
 if(!TK.fb||TK.fb.w!==W||TK.fb.h!==H){ disposeTarget(TK.fb); TK.fb=target(W,H,false); TK.fb.w=W; TK.fb.h=H; }
 let n=0; const I=TK.inst, put=(x,y,h,id,al,o0,o1,ch)=>{ if(n>=1000) return; I.set([x,y,h,id,al,o0,o1,ch?2:0],n*8); n++; };
 if(TK.a>.002&&TK.row) TK.row.cells.forEach(c=>{ const f=Math.max(0,Math.min(1,(t-c.tc)/1.4)), e=f*f*(3-2*f);
 if(c.old!=null&&e<1) put(c.x+c.ow,c.y,c.h,c.old,TK.a*(1-e),c.oo0,c.oo1,false);
-put(c.x+c.nw,c.y,c.h,c.id,TK.a*e,c.o0,c.o1,false); });
+if(c.id!=null) put(c.x+c.nw,c.y,c.h,c.id,TK.a*e,c.o0,c.o1,false); });
 if(TK.ta>.002&&TK.st){ const st=TK.st, fo=st.end<1e8?Math.max(0,Math.min(1,1-(t-(st.end-60/bpm()*2))/(60/bpm()*2))):1;
 st.words.forEach(z=>put(z.x,z.y,z.h,z.id,TK.ta*Math.min(1,(t-z.t0)/1.8)*fo*(z.a??1),z.o0,z.o1,true)); }
-if(KS.a>.002) ksDraw(t,put);
+if(FELD.a>.002) feldDraw(t,put);
 gl.bindFramebuffer(gl.FRAMEBUFFER,TK.fb.fb); gl.viewport(0,0,W,H); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT);
 if(n&&RAND.tex){ gl.useProgram(PT.p); gl.bindVertexArray(tVAO); gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE,gl.ONE);
 gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,RAND.tex); gl.uniform1i(PT.u.uRand,0); gl.uniform2f(PT.u.uRes,W,H); gl.uniform4f(PT.u.uRM,RMETA.cw,RMETA.ch,RMETA.cols,RMETA.rows);
@@ -2798,7 +2978,7 @@ gl.bindBuffer(gl.ARRAY_BUFFER,tBuf); gl.bufferData(gl.ARRAY_BUFFER,I.subarray(0,
 gl.disable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.bindVertexArray(null); }
 gl.bindFramebuffer(gl.FRAMEBUFFER,null); return true; }
 function tkUniforms(){ gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,TK.fb?TK.fb.t:SNAP.tex); gl.uniform1i(PO.u.uTk,15);
-const bh=H*.085; gl.uniform4f(PO.u.uTB,H*.045,H*.045+bh,0,0); gl.uniform4f(PO.u.uTA,TK.fb&&TK.a>.002?TK.a:0,TK.fb&&(TK.ta>.002||KS.a>.002)?Math.max(TK.ta,KS.a):0,0,0); }
+const bh=H*.085; gl.uniform4f(PO.u.uTB,H*.045,H*.045+bh,0,0); gl.uniform4f(PO.u.uTA,TK.fb&&TK.a>.002?TK.a:0,TK.fb&&(TK.ta>.002||FELD.a>.002)?Math.max(TK.ta,FELD.a):0,0,0); }
 /* ---------- abdruck: one of six drawings burned over the whole image, fading over 12.7 seconds, or held ---------- */
 const AB={tex:null,img:0,a:0,held:false,rel:-1e9,dens:.8,seed:0,key:false};
 { const im=new Image(); im.onload=()=>{ AB.tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,AB.tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
@@ -2826,7 +3006,7 @@ const PTR={x:-1e4,y:-1e4,s:0};
 const clamp01=v=>Math.max(0,Math.min(1,v));
 const pointOf=e=>({x:e.clientX*dpr(),y:H-e.clientY*dpr()});
 addEventListener('pointermove',e=>{ PTR.x=e.clientX*dpr(); PTR.y=H-e.clientY*dpr(); PTR.s=Math.min(1.5,PTR.s+.08); });
-addEventListener('pointerdown',e=>{ PTR.x=e.clientX*dpr(); PTR.y=H-e.clientY*dpr(); if(!ROLE.gal&&e.button===0) ksClick(PTR.x,PTR.y); PTR.s=1.5; if(e.pointerType==='touch') touchPts.set(e.pointerId,{x:e.clientX,y:e.clientY}); if(!(GEN.on&&FR.on)) WN.rest=Math.max(WN.rest,.5*(P.nachrauschen.v>0?1:0)); });
+addEventListener('pointerdown',e=>{ PTR.x=e.clientX*dpr(); PTR.y=H-e.clientY*dpr(); if(!ROLE.gal&&e.button===0) feldClick(PTR.x,PTR.y); PTR.s=1.5; if(e.pointerType==='touch') touchPts.set(e.pointerId,{x:e.clientX,y:e.clientY}); if(!(GEN.on&&FR.on)) WN.rest=Math.max(WN.rest,.5*(P.nachrauschen.v>0?1:0)); });
 addEventListener('contextmenu',e=>e.preventDefault());
 function wkHand(e){ WK.hx=e.clientX*dpr(); WK.hy=H-e.clientY*dpr(); }
 WK.hr=WK.hr||.18; WK.hd=WK.hd==null?.35:WK.hd;
@@ -3026,7 +3206,7 @@ addEventListener('keydown',e=>{
 if(e.target.tagName==='INPUT'||e.metaKey||e.ctrlKey) return;
 if(clavKeyboard(e)) return;
 if(e.code==='F8'&&!ROLE.gal&&!e.repeat){ e.preventDefault(); S.poi=S.poi?0:1; flash('poiesis '+(S.poi?'an':'aus')); return; }
-if(e.code==='F9'&&!e.repeat){ e.preventDefault(); KS.on=!KS.on; flash(KS.on?'kenoschrift: die schrift ist ihr programm':'kenoschrift still'); return; }
+if(e.code==='F9'&&!e.repeat){ e.preventDefault(); FELD.on=!FELD.on; flash(FELD.on?'feld: vier orte, ein feld':'feld still'); return; }
 if(e.code==='F7'&&!ROLE.gal&&!e.repeat){ e.preventDefault(); SYNC.abw=SYNC.abw==='generativ'?'stille':'generativ'; try{ localStorage.setItem(svStore('abw'),SYNC.abw); }catch(e){} SYNC.last=''; flash('ohne admin: '+(SYNC.abw==='generativ'?'generativ':'stille')); return; }
 if(e.code==='Space'&&e.shiftKey&&!e.altKey){ e.preventDefault(); if(!e.repeat) haltDown(); return; }
 if(e.altKey&&e.code==='Space'){ e.preventDefault(); const x=PTR.x>-1000?PTR.x:W/2, y=PTR.y>-1000?PTR.y:H/2; for(let i=0;i<7;i++){ const a=i/7*Math.PI*2, r=Math.min(W,H)*(.025+P.streuung.v*.12); trigger(S.chosen,1,x+Math.cos(a)*r,y+Math.sin(a)*r,.2+P.dauer.v*.5,.7+Math.random()*.8); } return; }
