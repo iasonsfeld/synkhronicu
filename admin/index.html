@@ -504,10 +504,10 @@ if(idx==null||idx<0) idx=Math.floor(Math.random()*META.n);
 const t=now(), mass=Math.max(0,Math.min(1,GLYPH_MASS[idx]*2.5));
 const v={idx,vel:vel??1,x,y,t0:t,tr:null,ang:Math.random()*Math.PI*2,holdUntil:hold?t+hold:null,sc:sc??1,
 at:atkTime()*(.85+.30*mass),rt:relTime()*(.85+.30*mass),releaseAt:1};
-if(voices.length>=MAXV){ voices.sort((a,b)=>a.t0-b.t0); const i=voices.findIndex(v=>!v.typed&&!v.free&&!v.anchor); voices.splice(i>=0?i:0,1); }
+if(voices.length>=MAXV){ voices.sort((a,b)=>a.t0-b.t0); const i=voices.findIndex(v=>!v.typed&&!v.free&&!v.anchor&&!v.edge); voices.splice(i>=0?i:0,1); }
 voices.push(v); markStrip(idx); return v;
 }
-function release(v){ if(v&&v.tr==null){ v.tr=now(); v.releaseAt=Math.max(0,Math.min(1,(v.tr-v.t0)/(v.at||atkTime()))); } }
+function release(v){ if(v&&v.tr==null){ if(typeof randDeposit==='function') randDeposit(v); v.tr=now(); v.releaseAt=Math.max(0,Math.min(1,(v.tr-v.t0)/(v.at||atkTime()))); } }
 function txRect(){ const all=TX.lines.flat().filter(Boolean); if(!all.length) return null; const {g}=txStep();
 let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; all.forEach(c=>{ x0=Math.min(x0,c.x); x1=Math.max(x1,c.x); y0=Math.min(y0,c.y); y1=Math.max(y1,c.y); });
 return [x0-g,y0-g,x1+g,y1+g]; }
@@ -1934,7 +1934,7 @@ its moment is read from a place of the operative core (a focus calls it, a repet
 and from the picture: the writing comes when there are few signs, the edge chains when the middle is full,
 the syntax line when kenograms are about. every change is slow. a hand on the key keeps its decision for three minutes. */
 const ORG={lock:0,L:[{k:'tk',next:8},{k:'top',next:20},{k:'rand',next:14}]};
-function orgSet(k,on){ if(k==='tk') TK.on=on; else if(k==='top') TK.top=on; else if(on!==RAND.on){ RAND.on=on; if(on) RAND.b0=null; } }
+function orgSet(k,on){ if(k==='tk') TK.on=on; else if(k==='top') TK.top=on; else if(on!==RAND.on){ RAND.on=on; if(on) RAND.b0=null; else EDGE.col.forEach(c=>{ c.forEach(release); c.length=0; }); } }
 function orgGet(k){ return k==='tk'?TK.on:k==='top'?TK.top:RAND.on; }
 function orgLayers(t){
 if(!GEN.on||(typeof SYNC!=='undefined'&&SYNC.quiet)){ return; }
@@ -1947,6 +1947,77 @@ const p=Math.max(.05,Math.min(.9,.25+.4*pic+(o&&o.focus?.2:0)-(o&&o.repeated?.15
 const on=Math.random()<p; if(on!==orgGet(L.k)){ orgSet(L.k,on); if(L.k==='rand'&&on&&Math.random()<.5) RAND.mirror=Math.random()<.4; }
 else if(L.k==='rand'&&on&&Math.random()<.35) randNext();
 L.next=t+(on?40+Math.random()*110:60+Math.random()*180)/Math.max(.4,CLK.speed||1); });
+}
+/* ---------- schrift, die sich selbst rechnet (unten) ----------
+the line does not run through: it is one row of a morphoCA whose cells are signs.
+every step rewrites it in place by the rule that holds now (the operative core's, else the claviatur's):
+a sign becomes like its left or right neighbour, stays, or becomes new. values are only names:
+which sign stands for which value (the 'belegung') can be renamed without changing the structure —
+when the row returns to a configuration it already had, one name is changed: the same kenogram, written otherwise. */
+function tkRow(t,h,y){
+const cw=h*1.18, n=Math.max(6,Math.floor(W*.92/cw)), x0=(W-n*cw)/2;
+let R_=TK.row;
+if(!R_||R_.n!==n||Math.abs(R_.h-h)>1){ const bel=[...Array(8)].map((_,i)=>word(WC[i%5]));
+R_=TK.row={n,h,v:Uint8Array.from({length:n},()=>Math.floor(Math.random()*3)),bel,seen:new Map(),next:t,cells:[]};
+R_.cells=[...R_.v].map((v,i)=>tkCell({},bel[v],x0+i*cw,y,h,cw,t-9)); }
+R_.cells.forEach((c,i)=>{ c.x=x0+i*cw; c.y=y; });
+if(t<R_.next) return; R_.next=t+(60/bpm())*(3+Math.random()*3);
+const q=typeof opVisualActive==='function'&&opVisualActive()?SV_MACHINE.projection(0,null):null, rule=q&&q.rule?q.rule.table:clavRule();
+const a=R_.v, o=new Uint8Array(n);
+for(let i=0;i<n;i++){ const l=a[(i-1+n)%n], c=a[i], r=a[(i+1)%n]; o[i]=mdApply(rule[pat(l,c,r)],l,c,r)%8; }
+const sig=SV_OPERATIVE.canonical(o).join(''); if(R_.seen.has(sig)){ const k=o[Math.floor(Math.random()*n)]; R_.bel[k]=word(WC[Math.floor(Math.random()*5)]); R_.seen.clear(); R_.renamed=t; }
+R_.seen.set(sig,1); if(R_.seen.size>40) R_.seen.delete(R_.seen.keys().next().value);
+for(let i=0;i<n;i++){ const id=R_.bel[o[i]]; if(id!==R_.cells[i].id) tkCell(R_.cells[i],id,R_.cells[i].x,y,h,cw,t+i*.03); }
+R_.v=o; }
+function tkCell(c,id,x,y,h,cw,t){ const o=tkW(id), s=h/RMETA.ch, w=(o[1]-o[0])*s;
+if(c.id!=null){ c.old=c.id; c.oo0=c.o0; c.oo1=c.o1; c.ow=c.nw; }
+c.id=id; c.o0=o[0]; c.o1=o[1]; c.nw=(cw-w)/2; c.x=x; c.y=y; c.h=h; c.tc=t; return c; }
+/* ---------- protokoll des kerns (oben) ----------
+the upper line writes down what the operative core actually does, word by word, left to right:
+a rule revision is written as the rule itself — five signs, one per morphogram class, the sign naming its choice
+(the same rule is always the same word: repetitions can be read); a refusal leaves a gap;
+an untranslatable offer, a half-faded mark; a new place breaks the line — it fades and begins again. */
+function tkProto(t,th,ty){
+let P_=TK.pr; if(!P_){ P_=TK.pr={x:W*.04,words:[],last:null,rev:new Map(),next:0,end:0}; }
+TK.st={words:P_.words,end:P_.end||1e9};
+if(P_.end&&t>P_.end){ P_.words.length=0; P_.x=W*.04; P_.end=0; TK.st.end=1e9; }
+if(t<P_.next||P_.end) return; P_.next=t+1;
+const sn=SV_MACHINE.snapshot(), st=sn.stats, L=P_.last; P_.last={...st};
+if(!L) { sn.sites.forEach(x=>P_.rev.set(x.id,x.revision)); return; }
+const s=th/RMETA.ch, put=(id,a)=>{ const o=tkW(id), w=(o[1]-o[0])*s; P_.words.push({id,o0:o[0],o1:o[1],w,x:P_.x,y:ty,h:th,t0:t,a}); P_.x+=w+th*.06; };
+if(st.born>L.born||st.dissolved>L.dissolved){ P_.end=t+5; TK.st.end=P_.end; return; }
+const changed=sn.sites.filter(x=>x.revision>(P_.rev.get(x.id)??-1)); sn.sites.forEach(x=>P_.rev.set(x.id,x.revision));
+changed.slice(0,2).forEach(x=>{ x.rule.table.forEach((v,g)=>put(LEX[g][v%LEX[g].length].id,1)); P_.x+=th*.7; });
+if(st.rejected>L.rejected) P_.x+=th*1.4;
+if(st.untranslatable>L.untranslatable) { put(LEX[4][LEX[4].length-1].id,.35); P_.x+=th*.5; }
+if(P_.x>W*.96){ P_.end=t+6; TK.st.end=P_.end; }
+}
+/* ---------- rand: gedächtnis und chiasmus ----------
+memory: a sign that goes in the middle can settle at the nearer edge, small, and weathers there for minutes.
+chiasm: the two edges answer each other. one side reads the other's last signs as material — their kenogram
+(same / different) becomes its rule — and sets its next sign by it, from its own memory; then the roles turn:
+the operand becomes operator. when the middle empties, the edges move inward. */
+const EDGE={mem:[[],[]],col:[[],[]],k:[0,0],turn:0,next:0,chi:true};
+function randDeposit(v){ if(!RAND.on||v.edge||v.typed||v.free) return; const side=v.x<W/2?0:1; EDGE.mem[side].push(v.idx); if(EDGE.mem[side].length>16) EDGE.mem[side].shift(); }
+function edgePlace(side,idx,t){
+const col=EDGE.col[side], slots=6, live=voices.filter(v=>!v.edge&&!v.typed&&v.tr==null), mass=Math.min(1,live.reduce((a,v)=>a+v.sc*v.sc,0)/2.5);
+const base=Math.min(W,H)*(.12+P.groesse.v*1.5), sc=Math.min(W,H)*.11/base, inward=(1-mass)*W*.06;
+const k=(EDGE.k[side]=(EDGE.k[side]+1)%slots), y=H*(.16+.68*(k+.5)/slots), x=side?W*.955-inward:W*.045+inward;
+if(col.length>=slots){ const old=col.shift(); if(old) release(old); }
+const v=trigger(idx,1,x,y,240,sc); v.edge=true; v.at=4; v.rt=12; col.push(v); }
+function edgeTick(t){
+if(!RAND.on||(typeof SYNC!=='undefined'&&SYNC.quiet)||t<EDGE.next) return;
+EDGE.next=t+(60/bpm())*(5+Math.random()*6);
+const a=EDGE.turn, b=1-a, mine=EDGE.col[a].map(v=>v.idx), theirs=EDGE.col[b].map(v=>v.idx), pool=EDGE.mem[a].length?EDGE.mem[a]:EDGE.mem[b];
+if(!pool.length&&!mine.length&&!theirs.length){ const live=voices.filter(v=>!v.edge&&!v.typed&&v.tr==null); if(live.length) EDGE.mem[a].push(live[Math.floor(Math.random()*live.length)].idx); return; }
+let idx;
+if(EDGE.chi&&theirs.length>=3&&mine.length>=2){
+const [p,q,r]=theirs.slice(-3), m=pat(p,q,r);
+const l=mine[mine.length-2], c=mine[mine.length-1];
+idx= m===0?c : m===1?(pool.find(x=>x!==c)??c) : m===2?l : m===3?c : (pool.find(x=>x!==l&&x!==c)??l);
+} else idx=pool.length?pool[Math.floor(Math.random()*pool.length)]:theirs[theirs.length-1];
+if(idx==null) return; edgePlace(a,idx,t);
+if(EDGE.chi) EDGE.turn=b;
 }
 /* ---------- loop ---------- */
 /* ---------- immanenz: local mediation, not a rendered material ----------
@@ -2004,7 +2075,7 @@ requestAnimationFrame(loop); WD.f=performance.now();
 const pn=performance.now(), fps=15+Math.round(P.bildrate.v*45);
 if(pn-lastFrameP<1000/fps-2) return; lastFrameP=pn;
 if(HALT.hold||performance.now()<HALT.until) return;
-resize(); const t=now(); MIL.step(t); patchPre(); genStep(t); orgLayers(t); patchTick(t); plasticSession(); LFO.tick(); freeTick(t); efTick(t); { const dt=Math.min(.1,t-(TK.lt||t)); TK.lt=t; tkTick(t,dt); tkDraw(t); }
+resize(); const t=now(); MIL.step(t); patchPre(); genStep(t); orgLayers(t); edgeTick(t); patchTick(t); plasticSession(); LFO.tick(); freeTick(t); efTick(t); { const dt=Math.min(.1,t-(TK.lt||t)); TK.lt=t; tkTick(t,dt); tkDraw(t); }
 if(TX.lines.flat().length && t-TX.last>40){ TX.lines.flat().forEach(c=>c&&release(c)); TX.lines=[[]]; }
 const dtK=Math.min(.1,t-(KT.lt||t)); KT.lt=t;
 if(P.pk.v>0){ if(S.mode===8) ktTick(t,dtK); else kmTick(t,dtK); }
@@ -2546,12 +2617,12 @@ const RAND={tex:null,on:false,mirror:true,L:0,R:1,h:.62,a:0,b0:null,fpb:2};
 gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,gl.RED,gl.UNSIGNED_BYTE,im); gl.pixelStorei(gl.UNPACK_ALIGNMENT,4); gl.generateMipmap(gl.TEXTURE_2D);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
 for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE); }; im.src=RAND_SRC; }
-function randToggle(){ RAND.on=!RAND.on; if(RAND.on) RAND.b0=null; flash(RAND.on?'zeichenketten am rand':'rand still'); }
-function randMirror(){ RAND.mirror=!RAND.mirror; flash(RAND.mirror?'gespiegelt über die mittelachse':'zwei ketten, ungespiegelt'); if(!RAND.on) randToggle(); }
+function randToggle(){ RAND.on=!RAND.on; if(!RAND.on) EDGE.col.forEach(c=>{ c.forEach(release); c.length=0; }); if(RAND.on) RAND.b0=null; flash(RAND.on?'zeichenketten am rand':'rand still'); }
+function randMirror(){ RAND.mirror=!RAND.mirror; EDGE.chi=!RAND.mirror; flash(EDGE.chi?'chiasmus: die ränder antworten einander':'jeder rand für sich'); if(!RAND.on) randToggle(); }
 function randNext(){ RAND.L=(RAND.L+1)%RMETA.seq.length; RAND.R=(RAND.L+1+Math.floor(Math.random()*(RMETA.seq.length-1)))%RMETA.seq.length; flash('kette '+(RAND.L+1)+(RAND.mirror?'':' · '+(RAND.R+1))); }
 function randUniforms(){ const go=RAND.on&&RAND.tex; { const rd=Math.min(.1,Math.max(0,performance.now()/1000-(RAND.lt||0))); RAND.lt=performance.now()/1000; RAND.a+=((go?1:0)-RAND.a)*Math.min(1,rd*.3); } if(RAND.a<.003) RAND.a=0;
 gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D,RAND.tex||SNAP.tex); gl.uniform1i(PO.u.uRand,14);
-if(!RAND.a||!RAND.tex){ gl.uniform4f(PO.u.uRP,0,0,0,0); return; }
+if(true){ gl.uniform4f(PO.u.uRP,0,0,0,0); return; }   /* the edge is memory and chiasm now (edgeTick), not a played chain */
 const b=beatNow(); if(RAND.b0==null) RAND.b0=b; const st=Math.floor((b-RAND.b0)*RAND.fpb);
 const sL=RMETA.seq[RAND.L], sR=RMETA.seq[RAND.R];
 gl.uniform4f(PO.u.uRP,RAND.a,RAND.mirror?1:0,H*RAND.h,W*.025);
@@ -2574,12 +2645,14 @@ function tkW(id){ const o=RMETA.own[id], off=(RMETA.cw-o[2])/2; return [o[0]+off
 function tkFill(){ sentence().forEach((ph,pi)=>{ ph.forEach((wd,wi)=>{ wd.forEach((id,mi)=>TK.q.push({id,gap:mi?.06:wi?.32:pi?.75:0})); }); }); TK.q.push({gap:2.4}); }
 function tkTick(t,dt){ TK.a+=((TK.on?1:0)-TK.a)*Math.min(1,dt*.35); TK.ta+=((TK.top?1:0)-TK.ta)*Math.min(1,dt*.35);
 const bh=H*.085, h=bh*.74, y=H*.045+(bh-h)/2, sp=h*1.25*(bpm()/120);
-if(TK.a>.002){ let density=0,residue=0,n=0; for(const it of TK.items)if(it.x+it.w>=0&&it.x<W){const q=MIL.read(2,it.x+it.w*.5,it.y+it.h*.5);density+=q.d;residue+=q.r;n++;} TK.rate=imApproach(TK.rate??1,1-.42*density/Math.max(1,n)+.10*residue/Math.max(1,n),dt,4);TK.items.forEach(it=>it.x-=sp*.22*TK.rate*dt); TK.items=TK.items.filter(it=>it.x+it.w>-10);
+if(TK.a>.002) tkRow(t,h,y);
+if(false){ let density=0,residue=0,n=0; for(const it of TK.items)if(it.x+it.w>=0&&it.x<W){const q=MIL.read(2,it.x+it.w*.5,it.y+it.h*.5);density+=q.d;residue+=q.r;n++;} TK.rate=imApproach(TK.rate??1,1-.42*density/Math.max(1,n)+.10*residue/Math.max(1,n),dt,4);TK.items.forEach(it=>it.x-=sp*.22*TK.rate*dt); TK.items=TK.items.filter(it=>it.x+it.w>-10);
 let right=TK.items.length?Math.max(...TK.items.map(it=>it.x+it.w)):-1e9;
 while(right<W+h*2){ if(!TK.q.length) tkFill(); const c=TK.q.shift(); const x0=Math.max(W,right)+(c.gap||0)*h; if(c.id==null){ right=x0; continue; }
 const o=tkW(c.id), s=h/RMETA.ch, w=(o[1]-o[0])*s; TK.items.push({id:c.id,x:x0,y,h,w,o0:o[0],o1:o[1]}); right=x0+w; } }
 const th=H*.07, ty=H-H*.05-th;
-if(TK.ta>.002){ const S_=TK.st;
+if(TK.ta>.002) tkProto(t,th,ty);
+if(false){ const S_=TK.st;
 if(!S_||t>S_.end){ const ph=sentence(); TK.st={ph,t0:t,words:[],end:1e9,lx:W*.04,rx:W*.96,i:0,next:t+.2}; }
 const st=TK.st, beat=60/bpm();
 if(st.end>1e8&&t>=st.next){ const flat=[]; st.ph.forEach((p,pi)=>p.forEach((w,wi)=>flat.push({w,pi,first:wi===0})));
@@ -2595,9 +2668,11 @@ else st.end=t+beat*8; }
 function tkDraw(t){ if(TK.a<.002&&TK.ta<.002) return false;
 if(!TK.fb||TK.fb.w!==W||TK.fb.h!==H){ disposeTarget(TK.fb); TK.fb=target(W,H,false); TK.fb.w=W; TK.fb.h=H; }
 let n=0; const I=TK.inst, put=(x,y,h,id,al,o0,o1,ch)=>{ if(n>=400) return; I.set([x,y,h,id,al,o0,o1,ch?2:0],n*8); n++; };
-if(TK.a>.002) TK.items.forEach(it=>put(it.x,it.y,it.h,it.id,TK.a,it.o0,it.o1,false));
+if(TK.a>.002&&TK.row) TK.row.cells.forEach(c=>{ const f=Math.max(0,Math.min(1,(t-c.tc)/1.4)), e=f*f*(3-2*f);
+if(c.old!=null&&e<1) put(c.x+c.ow,c.y,c.h,c.old,TK.a*(1-e),c.oo0,c.oo1,false);
+put(c.x+c.nw,c.y,c.h,c.id,TK.a*e,c.o0,c.o1,false); });
 if(TK.ta>.002&&TK.st){ const st=TK.st, fo=st.end<1e8?Math.max(0,Math.min(1,1-(t-(st.end-60/bpm()*2))/(60/bpm()*2))):1;
-st.words.forEach(z=>put(z.x,z.y,z.h,z.id,TK.ta*Math.min(1,(t-z.t0)/1.8)*fo,z.o0,z.o1,true)); }
+st.words.forEach(z=>put(z.x,z.y,z.h,z.id,TK.ta*Math.min(1,(t-z.t0)/1.8)*fo*(z.a??1),z.o0,z.o1,true)); }
 gl.bindFramebuffer(gl.FRAMEBUFFER,TK.fb.fb); gl.viewport(0,0,W,H); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT);
 if(n&&RAND.tex){ gl.useProgram(PT.p); gl.bindVertexArray(tVAO); gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE,gl.ONE);
 gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,RAND.tex); gl.uniform1i(PT.u.uRand,0); gl.uniform2f(PT.u.uRes,W,H); gl.uniform4f(PT.u.uRM,RMETA.cw,RMETA.ch,RMETA.cols,RMETA.rows);
