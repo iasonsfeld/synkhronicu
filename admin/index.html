@@ -1402,7 +1402,7 @@ WN.rest*=Math.exp(-dt/(.2+Math.pow(P.nachrauschen.v,1.5)*4));
 if(HOLD.on||HOLD.env>.05){ WN.next=Math.max(WN.next,t+1); }
 if(t>=WN.next){
 const h=Math.min(W,H)*(.55+Math.random()*.85),w=h*256/362;
-const an=typeof ANK!=='undefined'&&ANK.last&&ANK.last.tr==null&&Math.random()<.5?ANK.last:null;   /* the painting sometimes breaks out of the big sign */
+const an=null;   /* the painting sometimes breaks out of the big sign */
 WN.cur={x:(an?an.x:Math.random()*W)-w*.5,y:(an?an.y:Math.random()*H)-h*.5,w,h,a:HET.angle(),img:Math.floor(Math.random()*IMETA.n),seed:Math.floor(Math.random()*999)};
 WN.until=t+(2+Math.round(Math.pow(P.blitzdauer.v,1.5)*38))/60; WN.rest=1;
 WN.next=t+Math.max(.8,(1+Math.random()*2)*(.6+Math.pow(1-P.haeufigkeit.v,2)*14));
@@ -1948,12 +1948,19 @@ const cls={}; const spread=(.15+F[3].v*.6)*m, ang0=Math.random()*6.283;
 const idx0=S.echo.length?S.echo.shift():(S.chosen>=0&&Math.random()<.35?S.chosen:-1);
 const hold=(4+F[3].v*10+u*8)*(.6+P.dauer.v*.8);
 let biggest=null;
+const used=new Set(voices.filter(v=>v.tr==null||t-v.tr<(v.rt||3)).map(v=>v.idx)), placed=voices.filter(v=>!v.typed&&(v.tr==null||t-v.tr<(v.rt||3))).map(v=>[v.x,v.y,base*v.sc*.5]);
+const pick=first=>{ if(first!=null&&first>=0&&!used.has(first)){ used.add(first); return first; } for(let i=0;i<40;i++){ const k=Math.floor(Math.random()*META.n); if(!used.has(k)){ used.add(k); return k; } } return -2; };
 pat.forEach((c,j)=>{
 const frac=cls[c]??(cls[c]=j===0?big:big*(.25+Math.random()*.5));
 const sc=Math.min(m*1.05,frac*m)/base*2*(.9+Math.random()*.2);   /* the drawn glyph fills about half its cell */
 const a=ang0+j*2.4+(Math.random()-.5)*.8, r=j?spread*(.6+Math.random()*.8):0;
-let x=cx+Math.cos(a)*r, y=cy+Math.sin(a)*r; const h=frac*m*.42; x=Math.max(h*.6,Math.min(W-h*.6,x)); y=Math.max(h*.6,Math.min(H-h*.6,y));
-setTimeout(()=>{ if(P.pz.v<=0) return; const v=trigger(j&&Math.random()<.4?idx0:(j?-1:idx0),1,x,y,hold*(1-j*.08),sc); mdDisturb(x/W); v.anchor=true; v.at=.6+u*3+Math.random()*1.5; v.rt=2+u*6+Math.random()*3;
+const rad=base*sc*.5; let x=0,y=0,ok=false;
+for(let tr=0;tr<24&&!ok;tr++){ const aa=a+tr*1.1, rr=r+tr*rad*.15;
+x=cx+Math.cos(aa)*rr; y=cy+Math.sin(aa)*rr; x=Math.max(rad*.8,Math.min(W-rad*.8,x)); y=Math.max(rad*.8,Math.min(H-rad*.8,y));
+ok=placed.every(q=>Math.hypot(q[0]-x,q[1]-y)>(q[2]+rad)*.92); }
+if(!ok) return;
+const idx=pick(j===0?idx0:-1); if(idx<-1) return; placed.push([x,y,rad]);
+setTimeout(()=>{ if(P.pz.v<=0) return; const v=trigger(idx,1,x,y,hold*(1-j*.08),sc); mdDisturb(x/W); v.anchor=true; v.at=.6+u*3+Math.random()*1.5; v.rt=2+u*6+Math.random()*3;
 if(!biggest||sc>biggest.sc){ biggest=v; ANK.last=v; } },(j*(120+Math.random()*500))/CLK.speed);
 });
 PATCH.gate=1;
