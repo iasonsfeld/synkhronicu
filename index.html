@@ -1601,14 +1601,17 @@ const FS_MD=`#version 300 es
 precision highp float; precision highp int; uniform highp sampler2D uMd; uniform ivec2 uMdN; uniform int uHead; uniform float uCpx, uFrac; out vec4 o;
 uint mh(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
 int rd(int x,int r){ return int(texelFetch(uMd,ivec2(x,r),0).r*255.+.5); }
-void main(){ vec2 f=gl_FragCoord.xy; float yy=f.y/uCpx+uFrac; int rr=int(floor(yy)); int N=uMdN.x, R=uMdN.y;
-int x=int(floor(f.x/uCpx))%N, row=((uHead-rr)%R+R)%R, prev=(row-1+R)%R;
+void main(){ vec2 f=gl_FragCoord.xy; int N=uMdN.x, R=uMdN.y; float yy=(float(R)*uCpx-f.y)/uCpx;
+int rr=int(floor(yy)), x=int(floor(f.x/uCpx))%N, row=((rr%R)+R)%R, prev=(row-1+R)%R;
+float age=float(((uHead-row)%R+R)%R)+(1.-uFrac);
+float lay=smoothstep(0.,12.,age)*smoothstep(float(R),float(R)-16.,age);
 int c=rd(x,row), l=rd((x-1+N)%N,row), q=rd(x,prev);
 bool dl=(c&7)!=(l&7), dp=(c&7)!=(q&7), nw=(c&8)!=0, rj=(c&16)!=0, seam=(c>>5)!=(l>>5);
 float v=.06+(dl?.4:0.)+(dp?.3:0.)+(nw?.14:0.); if(rj) v=1.; if(seam&&!rj) v=max(v,.55);
-float j=float(mh(uint(x)*7919u+uint(rr+uHead)*104729u)&255u)/255.;
+float j=float(mh(uint(x)*7919u+uint(row)*104729u)&255u)/255.;
 vec2 cc=fract(vec2(f.x/uCpx,yy))-.5; float round_=1.-smoothstep(.36,.52,length(cc))*step(2.5,uCpx);
-o=vec4(0,0,clamp(v*(.85+.3*j)*round_,0.,1.),0); }`;
+v=mix(.45,v*(.85+.3*j)*round_,lay);
+o=vec4(0,0,clamp(v,0.,1.),0); }`;
 function mdTick(t){
 if(S.na<5||!IMPF) return; const cp=Math.max(2,Math.round(Math.min(W,H)/220)); if(cp!==MD.cpx){ MD.cpx=cp; MD.key=''; }
 if(MD.key!==W+'x'+H) mdInit(); if(!MD.P) MD.P=prog(FS_MD);
