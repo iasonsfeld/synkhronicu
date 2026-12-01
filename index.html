@@ -1669,7 +1669,7 @@ function filmImg(prev){ if(!FILM.bag.length) FILM.bag=[...Array(IMETA.n).keys()]
 let k=FILM.bag.findIndex(x=>x!==prev); if(k<0) k=0; return FILM.bag.splice(k,1)[0]; }
 function filmMake(ax,t,at){ const S_=Math.min(W,H), th=S_*(.24+Math.random()*.18), fw=ax?th:th*256/362, fh=ax?th*362/256:th, L=ax?H:W, pitch=(ax?fh:fw)*1.07,
 n=Math.min(ax?6:10,Math.ceil(L/pitch)+1); let prev=-1;
-const st={ax,th,fw,fh,pitch,n,env:0,goal:1,x:Math.random()*pitch,v:0,still:0,queue:[],until:t+12+Math.pow(P.blitzdauer.v,1.2)*48,
+const st={ax,th,fw,fh,pitch,n,env:0,goal:1,x:Math.random()*pitch,v:0,dir:Math.random()<.5?-1:1,still:0,queue:[],until:t+12+Math.pow(P.blitzdauer.v,1.2)*48,
 frames:[...Array(n)].map(()=>{ const img=filmImg(prev); prev=img; return {img,seed:Math.floor(Math.random()*999)}; })};
 st.pos=at!=null?at:Math.random()*Math.max(1,(ax?W:H)-th); return st; }
 function filmLine(st){ const s=FELD.s, c=st.pos+st.th/2; return st.ax?Math.floor((c-FELD.x0)/FELD.cs):s.rows-1-Math.floor((c-FELD.y0)/FELD.cs); }
@@ -1680,10 +1680,11 @@ function filmTick(st,t,dt,live){
 const s=FELD.s;
 if(live){ const arr=st.ax?FELD.flowV:FELD.flowH, n_=arr.length, idx=Math.max(0,Math.min(n_-1,filmLine(st))), flow=arr[idx]+.5*((arr[idx-1]||0)+(arr[idx+1]||0));
 /* the strip keeps its line: it moves only along its axis, never across (no diagonal sway); a new line comes only with a new strip */
-const vt=Math.sign(flow)*st.pitch*.18*Math.min(2.5,Math.abs(flow)/1)*(.5+P.tempo.v);
+if(!st.dset&&Math.abs(flow)>.3){ st.dir=Math.sign(flow); st.dset=1; }
+const vt=st.dir*st.pitch*(.04+.16*Math.min(2.5,Math.abs(flow)))*(.5+P.tempo.v);
 st.v+=(vt-st.v)*(1-Math.exp(-dt/1.4)); st.still=Math.abs(flow)<.25?st.still+dt:0; }
-else { const F=typeof SETZ!=='undefined'?SETZ.fo:null, dir=F?(F[st.ax?1:0].d||1):1, pull=F?.35+F[3].v*.9:.6;
-st.v+=(dir*st.pitch*.11*pull*(.4+P.tempo.v*1.2)-st.v)*(1-Math.exp(-dt/1.8)); }
+else { const F=typeof SETZ!=='undefined'?SETZ.fo:null, pull=F?.35+F[3].v*.9:.6;
+st.v+=(st.dir*st.pitch*.11*pull*(.4+P.tempo.v*1.2)-st.v)*(1-Math.exp(-dt/1.8)); }
 st.x+=st.v*dt;
 const P_=st.pitch, next=prev=>st.queue.length?st.queue.shift():filmImg(prev);
 while(st.x>=P_){ st.x-=P_; const f=st.frames.pop(); f.img=next(st.frames[0].img); f.seed=Math.floor(Math.random()*999); st.frames.unshift(f); }
@@ -1695,13 +1696,13 @@ if(HOLD.on||HOLD.env>.05){ FILM.next[0]=Math.max(FILM.next[0],t+1); FILM.next[1]
 const quiet=typeof SYNC!=='undefined'&&SYNC.quiet, live=!!(FELD.on&&FELD.s&&FELD.a>.05&&FELD.flowH);
 if(live) for(const e of FELD.flog.splice(0)){
 if(e.op==='verwerfung'){ for(const st of FILM.S){ if(!st||!st.goal) continue; const s=FELD.s, line=st.ax?e.i%s.cols:(e.i/s.cols|0);
-if(Math.abs(line-filmLine(st))<=1){ st.v=-st.v*.6-Math.sign(st.v||1)*st.pitch*.05; const f=filmFrameAt(st,filmAlong(st,e.i)); f.img=filmImg(f.img); } } }
-else if(e.op==='wiederlesen'){ for(const st of FILM.S) if(st&&st.goal) st.v-=Math.sign(st.v||1)*st.pitch*.3; }
+if(Math.abs(line-filmLine(st))<=1){ st.v*=.25; const f=filmFrameAt(st,filmAlong(st,e.i)); f.img=filmImg(f.img); } } }
+else if(e.op==='wiederlesen'){ for(const st of FILM.S) if(st&&st.goal) st.v*=.2; }
 else if(e.op==='organisation'&&e.key){ const s=FELD.s, img=filmPaint(e.key); let best=null, bd=1e9;
 for(const st of FILM.S){ if(!st||!st.goal) continue; const d=Math.abs((st.ax?e.i%s.cols:(e.i/s.cols|0))-filmLine(st)); if(d<bd){ bd=d; best=st; } }
 if(best&&best.queue.length<3) best.queue.push(img); }
-else if(e.op==='dissemination'&&!quiet){ const s=FELD.s; for(const ax of [0,1]) if(!FILM.S[ax]&&t>=FILM.next[ax]-4){ const [X,Y]=feldXY(e.i%s.cols,e.i/s.cols|0), th0=Math.min(W,H)*.3; FILM.S[ax]=filmMake(ax,t,(ax?X:Y)-th0/2); break; } } }
-for(const ax of [0,1]){ if(FILM.S[ax]||quiet||t<FILM.next[ax]) continue;
+else if(e.op==='dissemination'&&!quiet){ const s=FELD.s; for(const ax of [0,1]) if(!FILM.S[ax]&&!FILM.S[1-ax]&&t>=FILM.next[ax]-4){ const [X,Y]=feldXY(e.i%s.cols,e.i/s.cols|0), th0=Math.min(W,H)*.3; FILM.S[ax]=filmMake(ax,t,(ax?X:Y)-th0/2); break; } } }
+for(const ax of [0,1]){ if(FILM.S[ax]||FILM.S[1-ax]||quiet||t<FILM.next[ax]) continue;   /* one strip at a time: two crossing motions read as a diagonal */
 if(live){ const arr=ax?FELD.flowV:FELD.flowH; let best=-1, bv=.8+(1-P.haeufigkeit.v)*2.5; for(let j=0;j<arr.length;j++) if(Math.abs(arr[j])>bv){ bv=Math.abs(arr[j]); best=j; }
 if(best>=0){ const [X,Y]=feldXY(ax?best:0,ax?0:best), st=filmMake(ax,t); st.pos=(ax?X:Y)-st.th/2; FILM.S[ax]=st; } }
 else if(!FILM.S[1-ax]||Math.random()<.3) FILM.S[ax]=filmMake(ax,t); else FILM.next[ax]=t+4; }
