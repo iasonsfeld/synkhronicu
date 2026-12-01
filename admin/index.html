@@ -1454,7 +1454,7 @@ e.preventDefault();
 if(!e.repeat){ if(k==='b') clavRandom(); else clavKey(i); }
 return true;
 }
-function clavKey(i){ const M=MORPH[i]; if(!M) return; if(KS.on&&KS.F){ const C=KS.cols, y=1+Math.floor(Math.random()*(KS.rows-1)), x=Math.floor(Math.random()*C); M.forEach((v,j)=>{ const i2=y*C+(x+j)%C; KS.F[i2]=v; const c=KS.cells[i2]; c.old=c.id; c.id=KS.bel[v]; c.tc=now(); }); }   /* the morphogram is written into the field */ clavRule(); const g=pat(M[0],M[1],M[2]), mx=Math.max(M[0],M[1],M[2]);
+function clavKey(i){ const M=MORPH[i]; if(!M) return; if(KS.on&&KS.F){ const t=now(), y=Math.floor(Math.random()*KS.rows), x=Math.floor(Math.random()*Math.max(1,KS.cols-3)); M.forEach((v,j)=>{ const m=ksMarkAt(x+j,y); if(m) ksKill(m,null,null,t); ksPut(x+j,y,v,null,null,t); }); }   /* the morphogram is written into the field */ clavRule(); const g=pat(M[0],M[1],M[2]), mx=Math.max(M[0],M[1],M[2]);
 const res=M[3]>mx?3:M[3]===M[1]?1:M[3]===M[0]?0:2; CLAV.sel[g]=CLAV.map[g].indexOf(res); SV_MACHINE.offer({domain:'space',table:CLAV.sel.map((d,i)=>CLAV.map[i][d])}); flash('claviatur '+clavName()); }
 function clavRandom(){ clavRule(); CLAV.sel=CLAV.base.map(b=>Math.floor(Math.random()*b)); SV_MACHINE.offer({domain:'space',table:CLAV.sel.map((d,i)=>CLAV.map[i][d])}); flash('claviatur '+clavName()); }
 function clavName(){ const P5=['aaa','aab','aba','abb','abc'], L='abcd'; return CLAV.sel.map((d,g)=>{ const p=P5[g], res=CLAV.map[g][d];
@@ -2055,73 +2055,87 @@ idx= m===0?c : m===1?(pool.find(x=>x!==c)??c) : m===2?l : m===3?c : (pool.find(x
 if(idx==null) return; edgePlace(a,idx,t);
 if(EDGE.chi) EDGE.turn=b;
 }
-/* ---------- kenoschrift: a writing that is its own program ----------
-a first version. there is no code behind the picture — the field of signs is the program, the data and the image at once.
-· alphabet: the signs; only same / different counts. renaming every sign gives the same program (the 'belegung' can change at any time).
-the empty place is the unmarked state (spencer-brown); a mark is a distinction.
-· reading: every place reads two words through itself — the vertical one and the horizontal one.
-one is read as operator (its kenogram: aaa aab aba abb abc), the other as operand.
-the operator says what happens to the operand: keep, take the one before, take the one after, or mark something new.
-· chiasm: at every step operator and operand change axes. what was instruction becomes material, and the other way round.
-· the reading itself is written: in each contexture its first line is its own reading table — and it is rewritten like every line.
-so the interpreter is part of the text. what remains fixed (the classical residue) is only: how a kenogram of a header word
-names a choice, and that empty is unmarked.
-· three contextures share the field side by side. at a seam a place reads with both tables: agreement holds, disagreement
-is a rejection — the place becomes different from everything offered (transjunction).
-· memory: when the field returns to a form it already had, a name is changed — the same structure written otherwise.
-· writing into it: typed signs and keys of the claviatur are written into the field; the admin's click marks or erases a place. */
-const KS={on:false,a:0,F:null,cols:0,rows:0,cs:0,cells:[],bel:null,n:0,next:0,seen:new Map(),stats:{steps:0,rej:0,renamed:0,novel:0},K:6,forms:new Set()};
-const KS_READ=[1,0,3,2,3];
+/* ---------- kenoschrift 2: the figure is its operation ----------
+a few large marks on a coarse lattice; an empty place is unmarked. three marks in a line form a figure,
+and what a figure does can be seen in it — its operation repeats its own form:
+· aaa  continue:     the row grows on in its own direction
+· aba  mirror:       the middle becomes an axis; what lies beyond one end appears beyond the other
+· aab  push:         the deviant one is passed outward, it moves away
+· abb  draw in:      the pair takes the single one into itself — it becomes like them
+· abc  distinguish:  the middle opens a new place beside the line, with a new mark
+and after spencer-brown: two equal marks side by side may condense into one;
+a mark enclosed on all four sides by one and the same mark is crossed back into the unmarked.
+marks are never just replaced: they are copied, moved, mirrored — one sees where something comes from.
+the figure that acts lights up. only same / different counts: the signs that stand for the values can be renamed. */
+const KS={on:false,a:0,F:null,cols:0,rows:0,cs:0,marks:[],bel:null,next:0,K:6,acts:[],stats:{steps:0,acts:{}}};
+const KS_OP=['fortsetzen','abstoßen','spiegeln','heranziehen','unterscheiden'];
+function ksIdx(x,y){ return x>=0&&y>=0&&x<KS.cols&&y<KS.rows?y*KS.cols+x:-1; }
+function ksGet(x,y){ const i=ksIdx(x,y); return i<0?-2:KS.F[i]; }
+function ksMarkAt(x,y){ return KS.marks.find(m=>m.x===x&&m.y===y&&!m.dying); }
+function ksPut(x,y,v,fx,fy,t){ const i=ksIdx(x,y); if(i<0) return null; KS.F[i]=v; const m={x,y,v,fx:fx??x,fy:fy??y,t0:t,born:t}; KS.marks.push(m); return m; }
+function ksKill(m,tx,ty,t){ if(!m) return; KS.F[ksIdx(m.x,m.y)]=-1; m.dying=t; m.fx=m.x; m.fy=m.y; if(tx!=null){ m.x=tx; m.y=ty; } m.t0=t; }
+function ksMove(m,x,y,t){ KS.F[ksIdx(m.x,m.y)]=-1; m.fx=m.x; m.fy=m.y; m.x=x; m.y=y; m.t0=t; KS.F[ksIdx(x,y)]=m.v; }
+function ksSeed(t){ const C=KS.cols,R_=KS.rows, d=Math.random()<.5?[1,0]:[0,1], x=1+Math.floor(Math.random()*(C-4)), y=1+Math.floor(Math.random()*(R_-3));
+const forms=[[0,0,0],[0,1,0],[0,0,1],[0,1,1],[0,1,2]], f=forms[Math.floor(Math.random()*5)], base=Math.floor(Math.random()*3);
+f.forEach((v,k)=>{ const xx=x+d[0]*k, yy=y+d[1]*k; if(ksGet(xx,yy)===-1) ksPut(xx,yy,(v+base)%KS.K,null,null,t); }); }
 function ksInit(){
-const rows=9, cs=Math.min(H*.9/rows, W*.94/7), cols=Math.max(6,Math.floor(W*.94/cs));
+const rows=7, cs=Math.min(H*.9/rows, W*.94/7), cols=Math.max(7,Math.floor(W*.94/cs));
 KS.rows=rows; KS.cols=cols; KS.cs=cs; KS.x0=(W-cols*cs)/2; KS.y0=(H-rows*cs)/2; KS.key=W+'x'+H;
-KS.F=new Int16Array(cols*rows).map(()=>Math.random()<.34?Math.floor(Math.random()*KS.K):-1);
-for(let k=0;k<3;k++){ const xs=Math.floor(k*cols/3); for(let g=0;g<5&&xs+g<cols;g++) KS.F[xs+g]=Math.floor(Math.random()*3); }
+KS.F=new Int16Array(cols*rows).fill(-1); KS.marks=[];
 if(!KS.bel) KS.bel=[...Array(KS.K)].map((_,i)=>word(WC[i%5]));
-KS.cells=[...KS.F].map((v,i)=>({id:v<0?null:KS.bel[v],old:null,tc:-9})); KS.seen.clear(); }
-function ksAt(x,y){ const c=KS.cols,r=KS.rows; return KS.F[((y%r)+r)%r*c+((x%c)+c)%c]; }
-function ksCtx(x){ return Math.min(2,Math.floor(x*3/KS.cols)); }
-function ksTable(k){ const c=KS.cols, xs=Math.floor(k*c/3), xe=Math.floor((k+1)*c/3), T=[];
-for(let g=0;g<5;g++){ const i=xs+g; if(i+2>=xe){ T.push([1,0,3,2,0][g]); continue; }
-const a=KS.F[i],b=KS.F[i+1],d=KS.F[i+2]; T.push(a<0||b<0||d<0?[1,0,3,2,0][g]:KS_READ[pat(a,b,d)]); }
-return T; }
-function ksVal(ch,w){ const [a,b,c]=w; if(ch===0) return a; if(ch===1) return b; if(ch===2) return c;
-if(a<0&&b<0&&c<0) return -1;
-let v=0; while(v===a||v===b||v===c) v++; return v<KS.K?v:-1; }
-function ksStep(){
-const C=KS.cols, Rr=KS.rows, F=KS.F, o=new Int16Array(F.length), swap=KS.n%2===1, T=[ksTable(0),ksTable(1),ksTable(2)];
-for(let y=0;y<Rr;y++) for(let x=0;x<C;x++){
-const v=[ksAt(x,y-1),ksAt(x,y),ksAt(x,y+1)], h=[ksAt(x-1,y),ksAt(x,y),ksAt(x+1,y)];
-const op=swap?h:v, arg=swap?v:h;
-const k=ksCtx(x), kl=ksCtx((x-1+C)%C), kr=ksCtx((x+1)%C), g=pat(op[0],op[1],op[2]);
-let r;
-if(op[0]<0&&op[1]<0&&op[2]<0) r=-1;
-else if(kl===k&&kr===k) r=ksVal(T[k][g],arg);
-else { const k2=kl!==k?kl:kr, ra=ksVal(T[k][g],arg), rb=ksVal(T[k2][g],arg);
-if(ra===rb) r=ra; else { let q=0; while(q===arg[0]||q===arg[1]||q===arg[2]||q===ra||q===rb) q++; r=q<KS.K?q:-1; KS.stats.rej++; } }
-o[y*C+x]=r; }
-KS.n++; KS.stats.steps++;
-const sig=SV_OPERATIVE.canonical(Array.from(o,v=>v<0?255:v)).join(',');
-if(!KS.forms.has(sig)){ KS.forms.add(sig); KS.stats.novel++; if(KS.forms.size>4000) KS.forms.clear(); }
-if(KS.seen.has(sig)){ const k=Math.floor(Math.random()*KS.K); KS.bel[k]=word(WC[Math.floor(Math.random()*5)]); KS.stats.renamed++; KS.seen.clear();
-const i=Math.floor(Math.random()*o.length); o[i]=o[i]<0?Math.floor(Math.random()*KS.K):-1; }
-KS.seen.set(sig,1); if(KS.seen.size>48) KS.seen.delete(KS.seen.keys().next().value);
-if(!o.some(v=>v>=0)) for(let i=0;i<o.length;i++) if(Math.random()<.2) o[i]=Math.floor(Math.random()*KS.K);
-const t=now(); o.forEach((v,i)=>{ const id=v<0?null:KS.bel[v], c=KS.cells[i]; if(id!==c.id){ c.old=c.id; c.id=id; c.tc=t+(i%C)*.02; } });
-KS.F=o; }
+const t=now(); for(let k=0;k<4;k++) ksSeed(t); }
+function ksFigures(){ const out=[], C=KS.cols, R_=KS.rows;
+for(let y=0;y<R_;y++) for(let x=0;x<C;x++) for(const d of [[1,0],[0,1]]){
+const a=ksGet(x,y), b=ksGet(x+d[0],y+d[1]), c=ksGet(x+2*d[0],y+2*d[1]);
+if(a>=0&&b>=0&&c>=0) out.push({x,y,d,v:[a,b,c],g:pat(a,b,c)}); }
+return out; }
+function ksAct(f,t){
+const [dx,dy]=f.d, p=k=>[f.x+dx*k,f.y+dy*k], [a,b,c]=f.v, n=[dy,dx];
+const free=(q)=>ksGet(q[0],q[1])===-1;
+let did=false;
+if(f.g===0){ const q=p(3), r=p(-1);
+const bq=[p(2)[0]+n[0],p(2)[1]+n[1]], bq2=[p(2)[0]-n[0],p(2)[1]-n[1]];
+if(free(q)){ ksPut(q[0],q[1],c,p(2)[0],p(2)[1],t); did=true; } else if(free(r)){ ksPut(r[0],r[1],a,f.x,f.y,t); did=true; }
+else { const bt=free(bq)?bq:free(bq2)?bq2:null; if(bt){ ksPut(bt[0],bt[1],(c+1)%KS.K,p(2)[0],p(2)[1],t); did=true; } } }   /* blocked: it bends, and the bend is a difference */
+else if(f.g===2){ const l=p(-1), r=p(3), vl=ksGet(l[0],l[1]), vr=ksGet(r[0],r[1]);
+if(vl>=0&&vr===-1){ ksPut(r[0],r[1],vl,l[0],l[1],t); did=true; }
+else if(vr>=0&&vl===-1){ ksPut(l[0],l[1],vr,r[0],r[1],t); did=true; }
+else { const s0=[f.x+n[0],f.y+n[1]], s2=[p(2)[0]+n[0],p(2)[1]+n[1]], v0=ksGet(s0[0],s0[1]), v2=ksGet(s2[0],s2[1]);
+if(v0>=0&&v2===-1){ ksPut(s2[0],s2[1],v0,s0[0],s0[1],t); did=true; } else if(v2>=0&&v0===-1){ ksPut(s0[0],s0[1],v2,s2[0],s2[1],t); did=true; } } }
+else if(f.g===1){ const q=p(3), m=ksMarkAt(...p(2)); if(m&&free(q)){ ksMove(m,q[0],q[1],t); did=true; } }
+else if(f.g===3){ const m=ksMarkAt(f.x,f.y); if(m){ KS.F[ksIdx(m.x,m.y)]=b; m.old=m.v; m.v=b; m.t0=t; m.fx=m.x; m.fy=m.y; m.turn=t; did=true; } }
+else { const q=[p(1)[0]+n[0],p(1)[1]+n[1]], q2=[p(1)[0]-n[0],p(1)[1]-n[1]], tgt=free(q)?q:free(q2)?q2:null;
+if(tgt){ let v=0; while(v===a||v===b||v===c) v++; ksPut(tgt[0],tgt[1],v,p(1)[0],p(1)[1],t); did=true; } }
+if(did){ KS.acts.push({cells:[p(0),p(1),p(2)],t}); KS.stats.acts[KS_OP[f.g]]=(KS.stats.acts[KS_OP[f.g]]||0)+1; }
+return did; }
+function ksStep(t){
+KS.stats.steps++;
+const pop=KS.marks.filter(m=>!m.dying).length, cap=KS.cols*KS.rows*.32;
+if(Math.random()<.1+.6*Math.max(0,pop/cap-.55)){ const ms=KS.marks.filter(m=>!m.dying).sort(()=>Math.random()-.5);
+for(const m of ms){ const nb=[[1,0],[-1,0],[0,1],[0,-1]].map(d=>[m.x+d[0],m.y+d[1]]), vs=nb.map(q=>ksGet(q[0],q[1]));
+if(vs.every(v=>v>=0&&v===vs[0])&&vs[0]!==m.v){ ksKill(m,null,null,t); KS.stats.acts.aufheben=(KS.stats.acts.aufheben||0)+1; break; }
+const k=nb.findIndex((q,i)=>vs[i]===m.v); if(k>=0){ ksKill(m,nb[k][0],nb[k][1],t); KS.stats.acts.verdichten=(KS.stats.acts.verdichten||0)+1; break; } } }
+if(pop<5) ksSeed(t);
+const use=g=>KS.stats.acts[KS_OP[g]]||0, figs=ksFigures().map(f=>({f,k:use(f.g)+Math.random()*3})).sort((a,b)=>a.k-b.k).map(o=>o.f); let n=0;
+for(const f of figs){ if(n>=2) break; if(pop>cap&&(f.g===0||f.g===4)) continue; if(ksAct(f,t)) n++; }
+if(!n) ksSeed(t);
+KS.marks=KS.marks.filter(m=>!m.dying||t-m.dying<2); KS.acts=KS.acts.filter(a=>t-a.t<2.5); }
 function ksTick(t,dt){
 KS.a+=((KS.on?1:0)-KS.a)*Math.min(1,dt*.4); if(KS.a<.002){ KS.a=0; return; }
 if(!KS.F||KS.key!==W+'x'+H) ksInit();
-if(t>=KS.next&&!(typeof SYNC!=='undefined'&&SYNC.quiet)){ KS.next=t+(60/bpm())*(2+P.dauer.v*4); ksStep(); } }
-function ksDraw(t,put){ if(!KS.F) return; const C=KS.cols, cs=KS.cs, h=cs*.8;
-KS.cells.forEach((c,i)=>{ const x=KS.x0+(i%C)*cs, y=KS.y0+(KS.rows-1-Math.floor(i/C))*cs+(cs-h)/2, f=Math.max(0,Math.min(1,(t-c.tc)/1.3)), e=f*f*(3-2*f);
-const one=(id,al)=>{ if(id==null||al<.01) return; const o=tkW(id), w=(o[1]-o[0])*h/RMETA.ch; put(x+(cs-w)/2,y,h,id,KS.a*al,o[0],o[1],true); };
-one(c.old,1-e); one(c.id,e); }); }
-function ksWrite(v){ if(!KS.F) return; const i=Math.floor(Math.random()*KS.F.length); KS.F[i]=v; const c=KS.cells[i]; c.old=c.id; c.id=KS.bel[v]; c.tc=now(); }
+if(t>=KS.next&&!(typeof SYNC!=='undefined'&&SYNC.quiet)){ KS.next=t+(60/bpm())*(2+P.dauer.v*3); ksStep(t); } }
+function ksDraw(t,put){ if(!KS.F) return; const cs=KS.cs, h=cs*.78, ez=x=>{ x=Math.max(0,Math.min(1,x)); return x*x*(3-2*x); };
+const pos=(gx,gy)=>[KS.x0+gx*cs+cs/2, KS.y0+(KS.rows-1-gy)*cs+cs/2];
+const lit=new Set(); KS.acts.forEach(a=>{ if(t-a.t<1.6) a.cells.forEach(c=>lit.add(c[0]+','+c[1])); });
+KS.marks.forEach(m=>{ const e=ez((t-m.t0)/1.3), [ax,ay]=pos(m.fx,m.fy), [bx,by]=pos(m.x,m.y), x=ax+(bx-ax)*e, y=ay+(by-ay)*e;
+const al=(m.dying?1-ez((t-m.dying)/1.6):1)*Math.min(1,ez((t-m.born)/.9)+.0);
+const one=(v,a)=>{ if(a<.01) return; const id=KS.bel[v], o=tkW(id), w=(o[1]-o[0])*h/RMETA.ch; put(x-w/2,y-h/2,h,id,KS.a*a,o[0],o[1],true);
+if(lit.has(m.x+','+m.y)&&!m.dying) put(x-w/2,y-h/2,h,id,KS.a*a*.9,o[0],o[1],false); };
+if(m.turn&&m.old!=null&&t-m.turn<1.3){ one(m.old,al*(1-e)); one(m.v,al*e); } else one(m.v,al); }); }
 function ksClick(px,py){ if(!KS.on||!KS.F) return false; const x=Math.floor((px-KS.x0)/KS.cs), y=KS.rows-1-Math.floor((py-KS.y0)/KS.cs);
-if(x<0||y<0||x>=KS.cols||y>=KS.rows) return false; const i=y*KS.cols+x, a=KS.F;
-if(a[i]>=0) a[i]=-1; else { const w=[ksAt(x-1,y),ksAt(x+1,y),ksAt(x,y-1),ksAt(x,y+1)]; let v=0; while(w.includes(v)&&v<KS.K-1) v++; a[i]=v; }
-const c=KS.cells[i]; c.old=c.id; c.id=a[i]<0?null:KS.bel[a[i]]; c.tc=now(); return true; }
+if(ksIdx(x,y)<0) return false; const t=now(), m=ksMarkAt(x,y);
+if(m) ksKill(m,null,null,t); else { const w=[ksGet(x-1,y),ksGet(x+1,y),ksGet(x,y-1),ksGet(x,y+1)]; let v=0; while(w.includes(v)&&v<KS.K-1) v++; ksPut(x,y,v,null,null,t); }
+return true; }
 /* ---------- loop ---------- */
 /* ---------- immanenz: local mediation, not a rendered material ----------
 Each inscription family has its own observation and retention field.
