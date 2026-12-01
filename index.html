@@ -795,7 +795,7 @@ precision highp float; precision highp int;
 uniform sampler2D uImg, uImg2; uniform vec3 uPaper,uInk,uRamp[5]; uniform float uMat, uGrau, uGrauN, uTo; uniform sampler2D uPal; uniform vec2 uPIA, uRes2; uniform int uPCols; uniform vec4 uPimg; uniform float uGrund, uLamp, uField, uRausch, uEinb, uPl; uniform int uNa, uNi; uniform float uRi, uFlk, uFlG, uBeat; uniform vec4 uRip[8]; uniform sampler2D uFb; uniform int uFbM; uniform float uFbA, uFbB; uniform sampler2D uImp, uImgH; uniform vec4 uHldR, uHld; uniform vec2 uIAh; uniform int uIColsH; uniform mediump sampler2DArray uHist; uniform int uHi; uniform ivec3 uFx; uniform vec3 uWet; uniform float uDlyOff, uBeatG; uniform vec4 uWk, uWk2, uWh; uniform float uBlur, uEdge, uNaF; uniform mediump sampler2DArray uCoA, uCoB; uniform vec4 uCo, uCoP; uniform sampler2D uSnap; uniform float uSnapA, uKw; uniform sampler2D uZg; uniform vec4 uZgP, uZgV, uZgT[3]; uniform sampler2D uRand; uniform vec4 uRP, uRF, uRM; uniform sampler2D uTk; uniform vec4 uTB, uTA; uniform sampler2D uAb; uniform vec4 uAbP;
 uniform sampler2D uRelAtlas; uniform vec2 uRelSize; uniform int uRelCols;
 uniform vec4 uRelA,uRelB,uRelPair; uniform vec2 uRelAngles;
-uniform float uNoiseTime,uNoiseGrain;
+uniform float uNoiseTime,uNoiseGrain; uniform sampler2D uFn; uniform vec4 uFnG; uniform vec2 uFnN;
 uniform sampler2D uMilieu; uniform float uMilieuGain;
 uniform float uPhaseA; uniform int uNach, uFrame, uHold, uArt, uKorn, uGM, uAtC, uAtN; uniform sampler2D uAt; uniform vec2 uAtS;
 layout(location=0) out vec4 o; layout(location=1) out vec4 oInk;
@@ -828,16 +828,26 @@ return grainShape(hs(q,sd));
 }
 float touchN(int g, vec2 q, float rate){ return noiseAt(uvec2(q),uNoiseTime*rate*.9,0x51u+uint(g)*0x9e37u,true); }
 float nIn,nOut,aIn;
+float fnTex(ivec2 c,int ch){ c=clamp(c,ivec2(0),ivec2(uFnN)-1); return texelFetch(uFn,c,0)[ch]; }
+vec2 fnDG(vec2 f){ uvec2 q=uvec2(f); vec2 c=(f-uFnG.xy)/uFnG.z;
+vec2 b=c-.5, i0=floor(b), w=b-i0; w=w*w*(3.-2.*w); ivec2 I=ivec2(i0);
+float d=mix(mix(fnTex(I,0),fnTex(I+ivec2(1,0),0),w.x),mix(fnTex(I+ivec2(0,1),0),fnTex(I+ivec2(1,1),0),w.x),w.y);
+vec2 j=(vec2(hs(q,0x1a3u),hs(q,0x2b4u))-.5)*.7; ivec2 C=ivec2(floor(c+j)); vec4 t=texelFetch(uFn,clamp(C,ivec2(0),ivec2(uFnN)-1),0);
+uint ep=uint(t.g*255.+.5), sd=t.a>.5?uint(t.b*255.+.5)*911u+0x5a1u:uint(C.x+C.y*97)*977u+0x3c7u;
+return vec2(d,hs(q,sd*2654435761u+ep*0x9e37u)); }
+float fnGrain(vec2 f){ vec2 r=fnDG(f); return smoothstep(1.-r.x-.07,1.-r.x+.07,r.y); }
 void noiseInit(float id,float cov){
 vec2 f=gl_FragCoord.xy; uvec2 q=uvec2(f);
-nOut=0.;
+nOut=0.; float nf=uFnG.w>0.?fnGrain(f):0.;
 if(uRausch>0.&&uArt!=2){ float n0=nz(uNa,f,0.);
 if(uNaF>0.&&uNa<6){ float cut=hs(q,0x2b7u); float w=smoothstep(max(0.,cut-.12),min(1.,cut+.12),uNaF); n0=mix(n0,nz(uNa+1,f,0.),w); }
+n0=mix(n0,nf,uFnG.w*.85);
 nOut=n0*uRausch; }
 aIn=cov;nIn=.5;
 if(cov<=.01||uRi<=0.||uArt==1||uNi==2){aIn=0.;return;}
 int ty=id>.95?6:uNi==0?(int[4](1,3,4,5))[int(fract(id*7.31)*4.)]:uNi==1?(uNa==5?0:5):0;
 nIn=nz(ty,f,id); if(ty==2)nIn=1.-nIn;
+nIn=mix(nIn,nf,uFnG.w*.7);
 if(uNi==3)nIn=mix(nIn,1.,.35);
 }
 float embedS(float x,float a){
@@ -1040,6 +1050,7 @@ vec4 hl=max(max(texelFetch(uTk,clamp(pq+ivec2(3,0),ivec2(0),mx),0),texelFetch(uT
 float gr=hs(uvec2(q),21u);
 col=mix(col,vec3(1.),smoothstep(.2,.6,tk.r)*uTA.x*(.85+.15*gr));
 float er=1.-min(.85,uRausch*3.)*smoothstep(.74,.86,touchN(2,q,.7)); tk.rg*=er;
+float fk=1.; if(uFnG.w>0.){ vec2 r=fnDG(q); fk=mix(1.,smoothstep(r.y-.1,r.y+.1,1.12-r.x*1.15),uFnG.w); tk.g*=fk; hl.g*=mix(1.,.35+.65*fk,uFnG.w); }
 float ti=smoothstep(.2,.6,tk.g)*uTA.y, th=smoothstep(.1,.5,hl.g)*(1.-ti)*uTA.y;
 col=mix(col,vec3(1.),th*.6); col=mix(col,uRamp[4],ti*(.82+.18*gr)); }
 if(uRP.x>0.){ vec2 q=gl_FragCoord.xy; bool rt=q.x>uRes2.x*.5; vec2 ql=rt?vec2(uRes2.x-q.x,q.y):q;
@@ -2146,7 +2157,7 @@ function fCount(s){ let n=0; for(const v of s.v) if(v>=0) n++; return n; }
 function fEvent(s,op,i,p,extra){ s.st.ev[op]=(s.st.ev[op]||0)+1; if(!FELD.silent&&s===FELD.s){ const e={op,i,p,...extra}; FELD.log.push(e); if(FELD.log.length>40) FELD.log.shift(); FELD.flog.push(e); if(FELD.flog.length>60) FELD.flog.shift(); } }
 function fNew(s,i,v,o){ const id=s.nid++, h=fHash(id), src=o.src>=0?o.src:i;
 return {id,born:s.T,conf:s.T,pm:(FBIT[o.p]||0)|(o.pm||0),fx:src%s.cols,fy:src/s.cols|0,t0:s.T,jx:h[0],jy:h[1],js:h[2],sid:null,osid:null,st:-9,lit:s.T,org:-9}; }
-function fApply(s,i,o){ const cur=s.v[i];
+function fApply(s,i,o){ const cur=s.v[i]; if(s===FELD.s&&!FELD.silent) fnAct(i,o,cur);
 if(o.v<0){ if(cur<0) return; const m=s.ins[i];
 if(!FELD.silent&&s===FELD.s&&o.op!=='abstoßen') FELD.ghosts.push({x:i%s.cols,y:i/s.cols|0,to:o.to,sid:m.sid,jx:m.jx,jy:m.jy,js:m.js,t0:s.T,lit:o.op==='verwerfung'});
 if(o.op==='verwittern'&&!FELD.silent&&s===FELD.s) feldRelease(s,i,cur);
@@ -2229,7 +2240,7 @@ if(p==='C'){ const x=i%s.cols, y=i/s.cols|0; nl.rule=base.rule.slice(); nl.ord=(
 if(p==='F'){ nl.dirs=base.dirs===3?(fr(s)<.5?1:2):3; nl.fw=-base.fw; }
 if(p==='I'){ nl.bel={...base.bel}; nl.big={...base.big}; const k=s.v[i]>=0?s.v[i]:0; nl.bel[k]=word(WC[Math.floor(Math.random()*5)]); nl.dens=base.dens; }
 if(p==='U'){ nl.life=base.life*(.7+fr(s)*.6); nl.lag=1+Math.floor(fr(s)*5); }
-L.push(nl); fTerr(s,p); s.st.diss++; fEvent(s,'dissemination',i,p); }
+L.push(nl); fTerr(s,p); s.st.diss++; fEvent(s,'dissemination',i,p); if(s===FELD.s&&!FELD.silent&&FN.d){ const x=i%s.cols,y=i/s.cols|0; for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const j=fI(s,x+dx,y+dy); if(j>=0){ FN.d[j]=Math.max(FN.d[j],.85); FN.ep[j]=(FN.ep[j]+1)&255; } } } }
 function fSame(p,a,b,T){ if(T-a.born<30||T-b.born<30) return false; return p==='C'?a.rule.join('')===b.rule.join('')&&a.ord===b.ord:p==='F'?a.dirs===b.dirs&&a.fw===b.fw:p==='U'?a.lag===b.lag&&Math.abs(a.life-b.life)<6:false; }
 function fBreathe(s){ for(const p of FP){ const L=s.loci[p]; let ch=false;
 for(const l of L) if(l.ok||l.no){ l.w=Math.max(.35,Math.min(2.6,l.w*(1+.015*l.ok-.03*l.no))); l.ok=l.no=0; ch=true; }
@@ -2268,7 +2279,7 @@ for(let k=0;k<L.length;k++){ const l=L[k]; if(s.T<l.next) continue; const cells=
 let sig=fCanon(s,cells);
 if(p==='U'&&cells.some(i=>s.v[i]>=0&&(s.T-Math.max(s.ins[i].born,s.ins[i].conf)>l.life||s.T-s.ins[i].born>l.life*2.5))) sig+='!'+Math.floor(s.T);
 if(sig===l.last) continue;
-l.last=sig; l.next=s.T+l.per; s.st.tick[p]++;
+l.last=sig; l.next=s.T+l.per; s.st.tick[p]++; if(s===FELD.s&&!FELD.silent&&FN.ep) for(const i of cells) FN.ep[i]=(FN.ep[i]+1)&255;
 if(p==='F') fForm(s,l,cells,O); else if(p==='I') fInhalt(s,l,cells,O); else if(p==='C') fCode(s,l,cells,O); else { fUms(s,l,cells,O); uT=true; } } }
 if(O.length) fResolve(s,O);
 fBreathe(s);
@@ -2281,6 +2292,38 @@ st:{steps:0,tick:{F:0,I:0,C:0,U:0},acc:0,rej:0,diss:0,merge:0,wieder:0,rueck:0,o
 const n0={F:2,I:3,C:3,U:2}; for(const p of FP){ for(let k=0;k<n0[p];k++) s.loci[p].push(fLocus(s,p,fr(s)*cols,fr(s)*rows,.8+fr(s)*.5)); fTerr(s,p); }
 for(let k=0;k<9;k++) fSeed(s);
 return s; }
+/* ---------- rauschen ⇄ feld: one state, two readings ----------
+the noise is not a layer under the field. each cell carries a density d and an epoch.
+field → noise: the grain of a cell renews only when the field acts there or its locus reads a difference (own time);
+a mark condenses the noise (d falls), a rejection is a burst (transjunction appears as noise), wearing away lets it boil up again;
+cells holding the same kenom carry the same grain, wherever they are (sameness is visible inside the noise).
+noise → field: where the noise boils in an empty cell it condenses into a fresh value (the field's material comes out of the noise);
+where it boils over a mark, the mark ages faster and is worn away. the admin's noise level is the base the cells relax to. */
+const FN={tex:null,buf:null,d:null,ep:null,cols:0,rows:0};
+function fnInit(s){ const n=s.cols*s.rows; FN.cols=s.cols; FN.rows=s.rows; FN.d=new Float32Array(n).fill(.35); FN.ep=new Uint8Array(n); FN.buf=new Uint8Array(n*4); FN.alloc=false; }
+function fnAct(i,o,cur){ if(!FN.d||i>=FN.d.length) return; const r=()=>{ FN.ep[i]=(FN.ep[i]+1)&255; };
+if(o.v<0){ if(cur<0) return; FN.d[i]=o.op==='verwerfung'?1:o.op==='verwittern'?Math.min(1,FN.d[i]+.45):Math.min(1,FN.d[i]+.3); r(); return; }
+if(cur<0){ FN.d[i]=o.op==='verwerfung'?.9:.14; r(); return; }
+if(cur!==o.v){ FN.d[i]=Math.max(.18,FN.d[i]*.6); r(); return; }
+FN.d[i]*=.9; }
+function fnBase(){ return Math.max(.12,Math.min(.85,.18+(S.noiseSmooth||0)*2.2)); }
+function fnTick(s,dt){ if(!FN.d||FN.cols!==s.cols||FN.rows!==s.rows) fnInit(s); const b=fnBase(), k=1-Math.exp(-dt/6);
+for(let i=0;i<FN.d.length;i++){ const v=s.v[i], m=s.ins[i];
+FN.d[i]=Math.max(0,Math.min(1,FN.d[i]+((v<0?b:b*.35)-FN.d[i])*k+(Math.random()-.5)*Math.sqrt(dt)*b*.55));
+if(v<0){ if(FN.d[i]>.55&&s.dens<.42&&Math.random()<(FN.d[i]-.55)*dt*1.2){ const x=i%s.cols,y=i/s.cols|0, ex=[fV(s,x-1,y),fV(s,x+1,y),fV(s,x,y-1),fV(s,x,y+1)].filter(u=>u>=0);
+fApply(s,i,{v:fFresh(s,ex),p:'',op:'rauschen',src:-1}); fEvent(s,'rauschen',i,''); } }
+else if(m&&FN.d[i]>.7) m.conf-=dt*(FN.d[i]-.7)*5; } }
+function fnUniforms(){ const on=FELD.a>.002&&FN.d&&FELD.s;
+gl.activeTexture(gl.TEXTURE4);
+if(on){ if(!FN.tex){ FN.tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,FN.tex); for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST); for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE); }
+const s=FELD.s, B=FN.buf, C=FN.cols, R=FN.rows;
+for(let y=0;y<R;y++) for(let x=0;x<C;x++){ const i=y*C+x, o=((R-1-y)*C+x)*4, v=s.v[i];
+B[o]=Math.round(FN.d[i]*255); B[o+1]=FN.ep[i]; B[o+2]=v<0?0:(Math.imul(v+1,2654435761)>>>24); B[o+3]=v<0?0:255; }
+gl.bindTexture(gl.TEXTURE_2D,FN.tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+if(!FN.alloc){ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,C,R,0,gl.RGBA,gl.UNSIGNED_BYTE,B); FN.alloc=true; } else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,C,R,gl.RGBA,gl.UNSIGNED_BYTE,B);
+gl.pixelStorei(gl.UNPACK_ALIGNMENT,4); }
+else gl.bindTexture(gl.TEXTURE_2D,SNAP.tex);
+gl.uniform1i(PO.u.uFn,4); gl.uniform4f(PO.u.uFnG,FELD.x0||0,FELD.y0||0,FELD.cs||1,on?FELD.a:0); gl.uniform2f(PO.u.uFnN,FN.cols||1,FN.rows||1); }
 /* the projections: the layers of sv as views of the field */
 function feldXY(x,y){ return [FELD.x0+(x+.5)*FELD.cs, FELD.y0+(FELD.s.rows-1-y+.5)*FELD.cs]; }
 function feldRelease(s,i,v){ if(typeof RAND==='undefined'||!RAND.on) return; const side=(i%s.cols)<s.cols/2?0:1; EDGE.mem[side].push(fBig(fLoc(s,'I',i),v)); if(EDGE.mem[side].length>16) EDGE.mem[side].shift(); }
@@ -2303,7 +2346,7 @@ for(let k=0;k<s.rows&&out.length<len;k++,y=(y+1)%s.rows) for(let x=0;x<s.cols&&o
 return out.length>=2?SV_OPERATIVE.canonical(out):null; }
 function feldInit(){ const port=H>W*1.15, cs=port?W/9:H/9, cols=port?9:Math.max(7,Math.round(W/cs)), rows=port?Math.max(9,Math.round(H/cs)):9;
 FELD.cs=cs; FELD.x0=(W-cols*cs)/2; FELD.y0=(H-rows*cs)/2; FELD.key=W+'x'+H; FELD.ghosts=[];
-FELD.s=fMake(cols,rows,(Math.random()*1e9)|0); FELD.flowH=new Float32Array(rows); FELD.flowV=new Float32Array(cols); FELD.flog=[]; }
+FELD.s=fMake(cols,rows,(Math.random()*1e9)|0); FELD.flowH=new Float32Array(rows); FELD.flowV=new Float32Array(cols); FELD.flog=[]; fnInit(FELD.s); }
 function feldTick(t,dt){
 const quiet=typeof SYNC!=='undefined'&&SYNC.quiet, go=FELD.on&&!quiet;
 FELD.a+=((go?1:0)-FELD.a)*Math.min(1,dt*.4); if(FELD.a<.002){ FELD.a=0; if(!FELD.on) return; }
@@ -2313,6 +2356,7 @@ const s=FELD.s;
 for(const v of voices){ if(v.feld||v.typed||v.edge||v.t0<=FELD.lastVoice) continue; const x=Math.floor((v.x-FELD.x0)/FELD.cs), y=s.rows-1-Math.floor((v.y-FELD.y0)/FELD.cs), i=fI(s,x,y);
 if(i>=0&&s.v[i]<0&&Math.random()<.5){ const ex=[fV(s,x-1,y),fV(s,x+1,y),fV(s,x,y-1),fV(s,x,y+1)].filter(u=>u>=0); fApply(s,i,{v:fFresh(s,ex),p:'',op:'umwelt',src:-1}); fEvent(s,'umwelt',i,''); } }
 FELD.lastVoice=Math.max(FELD.lastVoice,...voices.map(v=>v.t0),FELD.lastVoice);
+fnTick(s,dt);
 fStep(s,dt);
 const dk=Math.exp(-dt/5); for(const a of [FELD.flowH,FELD.flowV]) for(let j=0;j<a.length;j++) a[j]*=dk;
 FELD.ghosts=FELD.ghosts.filter(g=>s.T-g.t0<1.8); }
@@ -3007,7 +3051,7 @@ gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,RAND.tex); gl.unifor
 gl.bindBuffer(gl.ARRAY_BUFFER,tBuf); gl.bufferData(gl.ARRAY_BUFFER,I.subarray(0,n*8),gl.DYNAMIC_DRAW); gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,n);
 gl.disable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.bindVertexArray(null); }
 gl.bindFramebuffer(gl.FRAMEBUFFER,null); return true; }
-function tkUniforms(){ gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,TK.fb?TK.fb.t:SNAP.tex); gl.uniform1i(PO.u.uTk,15);
+function tkUniforms(){ fnUniforms(); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D,TK.fb?TK.fb.t:SNAP.tex); gl.uniform1i(PO.u.uTk,15);
 const bh=H*.085; gl.uniform4f(PO.u.uTB,H*.045,H*.045+bh,0,0); gl.uniform4f(PO.u.uTA,TK.fb&&TK.a>.002?TK.a:0,TK.fb&&(TK.ta>.002||FELD.a>.002)?Math.max(TK.ta,FELD.a):0,0,0); }
 /* ---------- abdruck: one of six drawings burned over the whole image, fading over 12.7 seconds, or held ---------- */
 const AB={tex:null,img:0,a:0,held:false,rel:-1e9,dens:.8,seed:0,key:false};
