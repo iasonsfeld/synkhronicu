@@ -1679,9 +1679,7 @@ function filmPaint(key){ let h=2166136261>>>0; for(let c=0;c<key.length;c++) h=M
 function filmTick(st,t,dt,live){
 const s=FELD.s;
 if(live){ const arr=st.ax?FELD.flowV:FELD.flowH, n_=arr.length, idx=Math.max(0,Math.min(n_-1,filmLine(st))), flow=arr[idx]+.5*((arr[idx-1]||0)+(arr[idx+1]||0));
-let best=idx, bv=Math.abs(arr[idx])*1.3+.2; for(let j=0;j<n_;j++) if(Math.abs(arr[j])>bv){ bv=Math.abs(arr[j]); best=j; }
-const [bx,by]=feldXY(st.ax?best:0,st.ax?0:best), tpos=Math.max(-st.th*.15,Math.min((st.ax?W:H)-st.th*.85,(st.ax?bx:by)-st.th/2));
-st.pos+=(tpos-st.pos)*(1-Math.exp(-dt/7));
+/* the strip keeps its line: it moves only along its axis, never across (no diagonal sway); a new line comes only with a new strip */
 const vt=Math.sign(flow)*st.pitch*.18*Math.min(2.5,Math.abs(flow)/1)*(.5+P.tempo.v);
 st.v+=(vt-st.v)*(1-Math.exp(-dt/1.4)); st.still=Math.abs(flow)<.25?st.still+dt:0; }
 else { const F=typeof SETZ!=='undefined'?SETZ.fo:null, dir=F?(F[st.ax?1:0].d||1):1, pull=F?.35+F[3].v*.9:.6;
