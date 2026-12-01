@@ -74,7 +74,7 @@ klick auf einen reglernamen hält ihn im generativ-modus fest</div>
 </div>
 </div>
 <script>
-/* sv 0.11 — raumzeitgenese. No DOM, WebGL, image identities or visual objective.
+/* sv 0.13 — individuation. No DOM, WebGL, image identities or visual objective.
 Bounded experimental calculus, NOT a formal implementation of all PKL.
 A place has its own mutable relation frame, rule, metarule and finite causal history.
 The same typed rule can be evaluated as an operator here and as an operand elsewhere. */
@@ -98,15 +98,24 @@ const samePath=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
 const copy=x=>JSON.parse(JSON.stringify(x));
 const pattern=(l,c,r)=>l===c?(c===r?0:1):l===r?2:c===r?3:4;
 const canonical=row=>{const m=new Map();return Array.from(row,x=>{if(x===255)return 255;if(!m.has(x))m.set(x,m.size);return m.get(x);});};
-const validRule=r=>!!r&&Array.isArray(r.table)&&r.table.length===5&&r.table.every((v,i)=>choices[i].includes(v))&&(r.frame===undefined?['space','time'].includes(r.domain):validFrame(r.frame)&&family(r.frame)===r.domain);
-const normalize=r=>validRule(r)?{domain:family(frameOf(r)),table:r.table.slice(),frame:copy(frameOf(r))}:null;
+const eqBits=[7,1,2,4,0];
+const partitions=Array.from({length:8},(_,mask)=>{const m=new Map();for(let i=0;i<5;i++){const k=eqBits[i]&mask;if(!m.has(k))m.set(k,[]);m.get(k).push(i);}return Object.freeze([...m.values()].map(g=>Object.freeze(g)));});
+const groups=mask=>partitions[mask];
+const schemaOf=r=>r.schema===undefined?7:r.schema;
+const allowed=(g)=>choices[g[0]].filter(v=>g.every(i=>choices[i].includes(v)));
+const groupOf=(mask,i)=>groups(mask).find(g=>g.includes(i));
+function alignTable(table,mask){const out=table.slice();for(const g of groups(mask)){const a=allowed(g),v=a.includes(out[g[0]])?out[g[0]]:3;for(const i of g)out[i]=v;}return out;}
+const validSchema=r=>Number.isInteger(schemaOf(r))&&schemaOf(r)>=0&&schemaOf(r)<=7&&groups(schemaOf(r)).every(g=>g.every(i=>r.table[i]===r.table[g[0]]));
+const validRule=r=>!!r&&Array.isArray(r.table)&&r.table.length===5&&r.table.every((v,i)=>choices[i].includes(v))&&validSchema(r)&&(r.frame===undefined?['space','time'].includes(r.domain):validFrame(r.frame)&&family(r.frame)===r.domain);
+const normalize=r=>validRule(r)?{domain:family(frameOf(r)),table:r.table.slice(),frame:copy(frameOf(r)),schema:schemaOf(r)}:null;
 const equal=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
-const key=r=>frameKey(r)+':'+r.table.join('');
+const key=r=>frameKey(r)+':'+schemaOf(r)+':'+r.table.join('');
 function apply(program,operand){
 if(!validRule(operand)||!Array.isArray(program)||program.length>4)return null;
 const r=normalize(operand);
 for(const op of program){
 if(!op)return null;
+if(op.kind==='distinguish'){if(!Number.isInteger(op.mask)||op.mask<0||op.mask>7)return null;r.schema=op.mask;r.table=alignTable(r.table,r.schema);continue;}
 if(op.kind==='redirect'||op.kind==='retime'){
 if(!Number.isInteger(op.port)||op.port<0||op.port>2)return null;
 const p=r.frame[op.port];
@@ -117,33 +126,55 @@ p.edges=p.edges.filter(e=>e[0]!==op.from);if(op.to!==null)p.edges.push([op.from,
 continue;
 }
 if(!Number.isInteger(op.slot)||op.slot<0||op.slot>4)return null;
-const g=op.slot, c=choices[g];
-if(op.kind==='substitute'){if(!c.includes(op.value))return null;r.table[g]=op.value;}
-else if(op.kind==='differentiate')r.table[g]=3;
-else if(op.kind==='integrate')r.table[g]=c.find(x=>x!==3);
-else if(op.kind==='rotate')r.table[g]=c[(c.indexOf(r.table[g])+1)%c.length];
-else return null;
+const g=groupOf(r.schema,op.slot), c=allowed(g), old=r.table[g[0]];
+let v;if(op.kind==='substitute'){if(!c.includes(op.value))return null;v=op.value;}
+else if(op.kind==='differentiate')v=3;
+else if(op.kind==='integrate')v=c.find(x=>x!==3)??3;
+else if(op.kind==='rotate')v=c[(c.indexOf(old)+1)%c.length];
+else return null;for(const i of g)r.table[i]=v;
 }
 r.domain=family(r.frame);return validRule(r)?r:null;
 }
-function create({rng=Math.random,maxSites=9,minSites=3,rowLength=24,archive=[]}={}){
-const sites=new Map(),history=[],stats={steps:0,proposals:0,accepted:0,rejected:0,untranslatable:0,born:0,dissolved:0,meta:0,composed:0,inputs:0,recalls:0,ruleRevisions:0,domainRejections:0,spaceRevisions:0,timeRevisions:0,frameRevisions:0,retentions:0,unresolved:0,frameRefusals:0,frameRecalls:0,tableRevisions:0,causalLinks:0,evidenceCross:{spaceToSpace:0,spaceToTime:0,timeToSpace:0,timeToTime:0},cross:{spaceToSpace:0,spaceToTime:0,timeToSpace:0,timeToTime:0,mixedToSpace:0,mixedToTime:0,localToSpace:0,localToTime:0}};
+const validContract=x=>x&&Number.isInteger(x.mask)&&x.mask>=0&&x.mask<=31&&typeof x.proposals==='boolean';
+function applyContract(op,old){if(!validContract(old)||!op)return null;const out={mask:old.mask,proposals:old.proposals};if(op.kind==='filter'&&Number.isInteger(op.slot)&&op.slot>=0&&op.slot<5&&typeof op.allow==='boolean')out.mask=op.allow?out.mask|(1<<op.slot):out.mask&~(1<<op.slot);else if(op.kind==='admission'&&typeof op.allow==='boolean')out.proposals=op.allow;else return null;return out;}
+const value=(ch,a,b,c)=>{if(ch<3)return [a,b,c][ch];let v=0;while(v===a||v===b||v===c)v++;return v;};
+function stepRow(row,table){const n=row.length;return Array.from(row,(_,i)=>{const a=[row[(i+n-1)%n],row[i],row[(i+1)%n]];return value(table[pattern(...a)],...a);});}
+function create({rng=null,seed=null,maxSites=9,minSites=3,rowLength=24,archive=[],state=null}={}){
+let rngState=(state?.rngState??seed??Math.floor(Math.random()*4294967296))>>>0;
+const externalRng=!!rng;if(!rng)rng=()=>{rngState=(rngState+0x6d2b79f5)>>>0;let z=rngState;z=Math.imul(z^z>>>15,z|1);z^=z+Math.imul(z^z>>>7,z|61);return ((z^z>>>14)>>>0)/4294967296;};
+const sites=new Map(),channels=new Map(),history=[],stats={steps:0,distinctionRevisions:0,mediationRevisions:0,mediationRefusals:0,filtered:0,blockedProposals:0,sleeps:0,wakes:0,proposals:0,accepted:0,rejected:0,untranslatable:0,born:0,dissolved:0,meta:0,composed:0,inputs:0,recalls:0,ruleRevisions:0,domainRejections:0,spaceRevisions:0,timeRevisions:0,frameRevisions:0,retentions:0,unresolved:0,frameRefusals:0,frameRecalls:0,tableRevisions:0,causalLinks:0,evidenceCross:{spaceToSpace:0,spaceToTime:0,timeToSpace:0,timeToTime:0},cross:{spaceToSpace:0,spaceToTime:0,timeToSpace:0,timeToTime:0,mixedToSpace:0,mixedToTime:0,localToSpace:0,localToTime:0}};
 rowLength=Math.max(3,Math.min(LIMIT.vertices,Math.floor(rowLength)||24));
 let serial=0,uid=0,time=0,initial=[]; const rand=n=>Math.floor(rng()*n),pick=a=>a[rand(a.length)], cap=(v,l,h)=>Math.max(l,Math.min(h,v));
 const log=(s,kind,data={})=>{const e={seq:++serial,site:s.id,clock:s.clock,t:time,kind,...copy(data)};history.push(e);if(history.length>512)history.shift();return e;};
-const connect=(a,b)=>{if(a!==b){a.links.add(b.id);b.links.add(a.id);}};
-const emit=(s,event,target)=>{const a=target?[target]:[...s.links];for(const id of a){const q=sites.get(id);if(!q)continue;if(event.kind==='observation'){const i=q.inbox.findIndex(m=>m.kind==='observation'&&m.from===s.id);if(i>=0){q.inbox[i]={...copy(event),from:s.id,ready:q.inbox[i].ready};q.next=Math.min(q.next,Math.max(time+.55,q.inbox[i].ready));continue;}}if(q.inbox.length>=24){const i=q.inbox.findIndex(m=>m.kind==='observation');q.inbox.splice(i<0?0:i,1);}const ready=time+.18+rng()*.65;q.inbox.push({...copy(event),from:s.id,ready});q.next=Math.min(q.next,Math.max(time+.55,ready));}};
+const channelKey=(from,to)=>from+'>'+to;
+const channel=(from,to)=>channels.get(channelKey(from,to));
+const connect=(a,b)=>{if(a!==b){a.links.add(b.id);b.links.add(a.id);for(const [x,y] of [[a,b],[b,a]]){const id=channelKey(x.id,y.id);if(!channels.has(id))channels.set(id,{from:x.id,to:y.id,mask:31,proposals:true,revision:0,refused:0,changed:-1e12,lastClock:-16});}}};
+const contracts=s=>[...s.links].map(id=>channel(id,s.id)).filter(Boolean).map(copy);
+function once(s,locus,signature){const old=s.offered.get(locus);if(old&&(time-old.t<5||(old.signature===signature&&time-old.t<90)))return false;s.offered.set(locus,{signature,t:time});while(s.offered.size>64)s.offered.delete(s.offered.keys().next().value);return true;}
+const observedSlot=(s,obs)=>{const a=obs.hist.map((v,i)=>v>0?i:-1).filter(i=>i>=0);return obs.focus?.slot??(a.length?a[s.clock%a.length]:null);};
+function applyMeta(op,meta){if(!Array.isArray(meta)||meta.length!==5||!meta.every(v=>Number.isInteger(v)&&v>=0&&v<5)||op?.kind!=='policy'||!Number.isInteger(op.slot)||op.slot<0||op.slot>=5||!Number.isInteger(op.value)||op.value<0||op.value>=5)return null;const out=meta.slice();out[op.slot]=op.value;return out;}
+function wake(s,at){if(s.dormant){s.dormant=false;s.quietCount=0;stats.wakes++;log(s,'reactivation');}s.next=Math.min(s.next,Math.max(time+.125,at));}
+const emit=(s,event,target)=>{const ids=target?[target]:[...s.links];for(const id of ids){const q=sites.get(id),ch=channel(s.id,id);if(!q||!ch)continue;
+let data=copy(event);if(data.kind==='observation'){
+const hist=data.obs.hist.map((v,i)=>(ch.mask&(1<<i))?v:0);if(!hist.some(Boolean)){stats.filtered++;continue;}
+data.obs.hist=hist;if(data.obs.focus&&!(ch.mask&(1<<data.obs.focus.slot)))data.obs.focus=null;
+data.contracts=contracts(s);data.channelRevision=ch.revision;
+const i=q.inbox.findIndex(m=>m.kind==='observation'&&m.from===s.id);if(i>=0){q.inbox[i]={...data,from:s.id,ready:q.inbox[i].ready};wake(q,q.inbox[i].ready);continue;}
+}else if((data.kind==='proposal'||data.kind==='meta-proposal')&&!ch.proposals){stats.blockedProposals++;continue;}
+if(q.inbox.length>=24){const i=q.inbox.findIndex(m=>m.kind==='observation');q.inbox.splice(i<0?0:i,1);}const ready=time+.18+rng()*.65;q.inbox.push({...data,from:s.id,ready});wake(q,ready);
+}};
 function make(domain='space',rule=null,parent=null){
 const id='k'+(++uid),row=parent?parent.row.slice():Array.from({length:rowLength},()=>rand(4));
-const s={id,rule:normalize(rule)||normalize({domain:['space','time'].includes(domain)?domain:'space',table:choices.map(pick)}),meta:[0,1,2,3,4],row,previous:row.slice(),older:row.slice(),clock:0,revision:0,links:new Set(),inbox:[],next:time+.3+rng()*1.7,pace:.9+rng()*2.2,history:[],seen:new Map(),conflicts:0,changed:time,born:time,offered:new Map(),lastEvent:null,lastTopology:time,lastMismatch:new Map(),lastPublish:-Infinity};
+const s={id,rule:normalize(rule)||normalize({domain:['space','time'].includes(domain)?domain:'space',table:choices.map(pick)}),meta:[0,1,2,3,4],metaRevision:0,row,previous:row.slice(),older:row.slice(),clock:0,revision:0,links:new Set(),inbox:[],next:time+.3+rng()*1.7,pace:.9+rng()*2.2,history:[],seen:new Map(),conflicts:0,changed:time,born:time,offered:new Map(),lastEvent:null,lastTopology:time,lastMismatch:new Map(),lastPublish:-1e12,dormant:false,quietCount:0};
 s.events=parent?new Map([...parent.events].map(([id,e])=>[id,copy(e)])):new Map();
 s.head=parent?parent.head+1:0;
 s.events.set(s.head,{id:s.head,clock:0,row:s.row.slice(),parents:parent?[parent.head]:[],reads:[],cause:parent?{site:parent.id,event:parent.head}:null});
 while(s.events.size>LIMIT.events)s.events.delete(s.events.keys().next().value);
 sites.set(id,s);if(parent)connect(s,parent);stats.born++;log(s,'genesis',{rule:s.rule,parent:parent?.id??null});return s;
 }
-for(let i=0;i<minSites;i++){const domain=i%2?'time':'space',saved=archive.filter(e=>validRule(e.after)&&validRule(e.before)&&classify(normalize(e.after),domain)).slice(-16);const s=make(domain,saved.length?saved[saved.length-1].after:null);s.history=saved.map(e=>({kind:'archived-rule',before:copy(e.before),after:copy(e.after)}));initial.push(s);}
-for(let i=0;i<initial.length;i++)connect(initial[i],initial[(i+1)%initial.length]);
+if(!state){for(let i=0;i<minSites;i++){const domain=i%2?'time':'space',saved=archive.filter(e=>validRule(e.after)&&validRule(e.before)&&classify(normalize(e.after),domain)).slice(-16);const s=make(domain,saved.length?saved[saved.length-1].after:null);s.history=saved.map(e=>({kind:'archived-rule',before:copy(e.before),after:copy(e.after)}));initial.push(s);}
+for(let i=0;i<initial.length;i++)connect(initial[i],initial[(i+1)%initial.length]);}
+else restore(state);
 function resolve(s,path){let e=s.events.get(s.head);for(const branch of path){if(!e||e.parents[branch]===undefined)return null;e=s.events.get(e.parents[branch]);}return e||null;}
 function sources(s,frame=frameOf(s.rule)){return frame.map(p=>resolve(s,p.path));}
 function available(s){const out=[[]];function walk(path){if(path.length>=LIMIT.depth)return;for(const b of [0,1]){const next=[...path,b];if(resolve(s,next)){out.push(next);walk(next);}}}walk([]);return out;}
@@ -154,35 +185,35 @@ const reads=(obs.unresolved===s.row.length?[]:obs.reads).filter(id=>s.events.has
 const temporal=reads.filter(id=>id!==s.head);
 const preferred=obs.focus?.read,secondary=temporal.includes(preferred)?preferred:retained?.id??temporal[0];
 if(secondary!==undefined&&secondary!==s.head){parents.push(secondary);if(temporal.includes(secondary))stats.causalLinks++;if(retained&&secondary===retained.id)stats.retentions++;}
-const id=++s.head;s.events.set(id,{id,clock:s.clock,row:s.row.slice(),parents,reads,cause:cause||null});
+const id=++s.head;s.events.set(id,{id,clock:s.clock,row:s.row.slice(),parents,reads,novel:Array.from({length:s.row.length},(_,i)=>!!obs.novel[i]),refused:obs.refused??null,cause:cause||null});
 while(s.events.size>LIMIT.events)s.events.delete(s.events.keys().next().value);
 return parents;
 }
-const value=(ch,a,b,c)=>{if(ch<3)return [a,b,c][ch];let v=0;while(v===a||v===b||v===c)v++;return v;};
 function observe(s){
-const hist=[0,0,0,0,0],f=frameOf(s.rule),src=sources(s,f),n=s.row.length,patterns=[];
+const hist=[0,0,0,0,0],f=frameOf(s.rule),src=sources(s,f),n=s.row.length,patterns=[],novel=[];
 let unresolved=0;
-const out=s.row.map((old,i)=>{const a=f.map((p,j)=>src[j]?.row[address(p,i,n)]);if(a.some(v=>v===undefined)){patterns[i]=null;unresolved++;return old;}const g=pattern(...a);patterns[i]=g;hist[g]++;return value(s.rule.table[g],...a);});
-let joins=0,splits=0,focus=null;
+const out=s.row.map((old,i)=>{const a=f.map((p,j)=>src[j]?.row[address(p,i,n)]);if(a.some(v=>v===undefined)){patterns[i]=null;unresolved++;return old;}const g=pattern(...a),h=groupOf(s.rule.schema,g)[0];patterns[i]=h;hist[h]++;novel[i]=s.rule.table[g]===3;return value(s.rule.table[g],...a);});
+let joins=0,splits=0;const evidence=[];
 for(let i=0;i<n;i++)for(let q=0;q<3;q++){
 const p=f[q],e=src[q],j=address(p,i,n);if(!e||patterns[i]===null||(!p.path.length&&i===j))continue;
 const before=s.row[i]===e.row[j],after=out[i]===(p.path.length?e.row[j]:out[j]);if(before===after)continue;
-if(after)joins++;else splits++;if(rng()<1/(joins+splits))focus={slot:patterns[i],join:after,port:q,from:i,to:j,axis:p.path.length?'time':'space',read:e.id};
+if(after)joins++;else splits++;evidence.push({slot:patterns[i],join:after,port:q,from:i,to:j,axis:p.path.length?'time':'space',read:e.id});
 }
+const focus=evidence.length?evidence[s.clock%evidence.length]:null;
 const sig=canonical(out).join(','),repeated=s.seen.has(sig);s.seen.set(sig,s.clock);if(s.seen.size>48)s.seen.delete(s.seen.keys().next().value);
-s.older=s.previous;s.previous=s.row;s.row=out;stats.unresolved+=unresolved;return {hist,joins,splits,focus,repeated,signature:sig,unresolved,reads:unresolved===n?[]:[...new Set(src.filter(Boolean).map(e=>e.id))]};
+s.older=s.previous;s.previous=s.row;s.row=out;stats.unresolved+=unresolved;return {hist,joins,splits,focus,repeated,signature:sig,novel,unresolved,reads:unresolved===n?[]:[...new Set(src.filter(Boolean).map(e=>e.id))]};
 }
 function remember(s,e){s.history.push(copy(e));if(s.history.length>32)s.history.shift();}
 function alter(s,r,kind,extra={}){if(!validRule(r)||key(r)===key(s.rule))return false;
 const before=copy(s.rule),next=normalize(r),a=frameOf(before),b=next.frame;
 const space=a.some((p,i)=>p.shift!==b[i].shift||JSON.stringify(p.edges)!==JSON.stringify(b[i].edges)), temporal=a.some((p,i)=>!samePath(p.path,b[i].path));
-s.rule=next;s.revision++;stats.ruleRevisions++;s.changed=time;if(!equal(before.table,next.table))stats.tableRevisions++;
+s.rule=next;s.revision++;stats.ruleRevisions++;s.changed=time;if(!equal(before.table,next.table))stats.tableRevisions++;if(schemaOf(before)!==schemaOf(next))stats.distinctionRevisions++;
 if(space||temporal){stats.frameRevisions++;if(extra.program?.some(op=>op.memory))stats.frameRecalls++;if(space)stats.spaceRevisions++;if(temporal)stats.timeRevisions++;
 const source=extra.sourceDomain,ea=extra.sourceAxis;for(const [yes,axis] of [[space,'Space'],[temporal,'Time']])if(yes){if(source&&Object.hasOwn(stats.cross,source+'To'+axis))stats.cross[source+'To'+axis]++;if(ea&&Object.hasOwn(stats.evidenceCross,ea+'To'+axis))stats.evidenceCross[ea+'To'+axis]++;}}
 const e=log(s,kind,{before,after:s.rule,spaceChanged:space,timeChanged:temporal,...extra});remember(s,e);return true;}
 function frameProgram(s,m,obs){
 const f=frameOf(m.rule),focus=obs.focus,n=s.row.length;
-if(!focus&&!obs.repeated)return null;
+if(!focus&&!obs.repeated&&!obs.unresolved)return null;
 const i=focus?.from??s.row.findIndex((v,j)=>j>0&&v===s.row[0]);if(i<0)return null;
 const join=focus?.join??true, axis=focus?.axis||(s.rule.domain==='time'?'time':'space');
 const g=focus?.slot??0, cross=(s.meta[g]%2===0), targetAxis=cross?(axis==='space'?'time':'space'):axis;
@@ -210,17 +241,38 @@ for(const path of opts){const op={kind:'retime',port,path:path.slice()};if(apply
 }
 return null;
 }
+function proposeMediation(s,m,obs){
+if(!Array.isArray(m.contracts)||(!obs.focus&&!obs.repeated))return;
+const g=observedSlot(s,obs);if(g===null)return;
+const offers=m.contracts.filter(x=>validContract(x)&&x.to===m.from&&Number.isInteger(x.revision));
+offers.sort((a,b)=>Number(a.from===s.id)-Number(b.from===s.id));
+for(const ch of offers){if(time-(ch.changed??-1e12)<20)continue;const allow=obs.focus?obs.focus.join:true;
+const op=obs.focus&&obs.repeated&&ch.proposals!==allow?{kind:'admission',allow}:{kind:'filter',slot:g,allow};
+const candidate=applyContract(op,ch);if(candidate.mask===ch.mask&&candidate.proposals===ch.proposals)continue;
+if(!once(s,'channel:'+ch.from+'>'+ch.to,JSON.stringify([ch.revision,op])))continue;
+const e=log(s,'mediation-as-operand',{operand:ch,program:op,result:candidate,sourceEvent:s.head});
+emit(s,{kind:'mediation-proposal',contract:{from:ch.from,to:ch.to,revision:ch.revision},op,candidate,origin:e.seq,sourceEvent:s.head},m.from);return;
+}
+}
 function propose(s,m,obs){
 if(!validRule(m.rule))return;
-const g=obs.focus?.slot??rand(5),h=(g+1+rand(4))%5,n=s.meta[g];
+proposeMediation(s,m,obs);
+const g=observedSlot(s,obs);if(g===null)return;
+const commonSlots=obs.hist.map((v,i)=>v>0&&i!==g&&m.obs?.hist?.[i]>0?i:-1).filter(i=>i>=0),h=commonSlots.length?commonSlots[s.clock%commonSlots.length]:g,n=s.meta[g];
+if(obs.focus&&Array.isArray(m.meta)&&Number.isInteger(m.metaRevision)){
+const own=s.meta[g],value=own!==m.meta[g]?own:(obs.focus.join?0:1);
+const op={kind:'policy',slot:g,value},candidate=applyMeta(op,m.meta);
+if(candidate&&!equal(candidate,m.meta)&&once(s,'meta:'+m.from,JSON.stringify([m.metaRevision,op]))){const e=log(s,'metarule-as-operand',{from:m.from,operand:m.meta,program:op,result:candidate});emit(s,{kind:'meta-proposal',op,candidate,base:m.meta.slice(),metaRevision:m.metaRevision,origin:e.seq,sourceEvent:s.head},m.from);}
+}
 const compatible=frameKey(m.rule)===frameKey(s.rule);
 let program=null;
 if(!compatible||obs.repeated||n===2)program=frameProgram(s,m,obs);
+if(obs.focus&&obs.repeated&&s.clock%3===0){const before=schemaOf(m.rule),p=obs.focus.port??g%3;const mask=obs.focus.join?before&~(1<<p):before|(1<<p);if(mask!==before)program=[{kind:'distinguish',mask}];}
 if(!program&&!compatible){stats.untranslatable++;s.conflicts++;const mismatch=m.from+':'+frameKey(m.rule)+':'+frameKey(s.rule);
 if(!s.lastMismatch.has(mismatch)||time-s.lastMismatch.get(mismatch)>30){log(s,'non-translation',{from:m.from,offered:copy(frameOf(m.rule)),local:copy(frameOf(s.rule))});s.lastMismatch.set(mismatch,time);if(s.lastMismatch.size>24)s.lastMismatch.delete(s.lastMismatch.keys().next().value);}
 return;}
 if(!program){const type=n===0?'integrate':n===1?'differentiate':n===2?'rotate':'substitute';program=[{kind:type,slot:g,value:s.rule.table[g]}];
-if(obs.repeated||obs.focus)program.push({kind:'substitute',slot:h,value:s.rule.table[h]});
+if(h!==g&&(obs.repeated||obs.focus))program.push({kind:'substitute',slot:h,value:s.rule.table[h]});
 if(n===4){const old=s.history.filter(e=>validRule(e.before)&&frameKey(e.before)===frameKey(m.rule));if(old.length){program.push({kind:'substitute',slot:g,value:pick(old).before.table[g]});stats.recalls++;}}}
 if(program.some(op=>op.kind==='redirect'||op.kind==='retime')){
 const common=[0,1,2,3,4].filter(i=>obs.hist[i]>0&&(m.obs?.hist?.[i]||0)>0);
@@ -229,63 +281,102 @@ if(slot!==undefined){const c=choices[slot],old=m.rule.table[slot];
 let value=s.rule.table[slot];if(value===old&&obs.focus){value=obs.focus.join?c.find(x=>x!==3):3;}
 if(value!==old&&c.includes(value))program.push({kind:'substitute',slot,value});}
 }
-const candidate=apply(program,m.rule);if(!candidate||key(candidate)===key(m.rule))return;
+let candidate=apply(program,m.rule);if(!candidate&&program.length>1){program=program.slice(0,1);candidate=apply(program,m.rule);}if(!candidate||key(candidate)===key(m.rule))return;
+if(!once(s,'rule:'+m.from,JSON.stringify([m.revision,key(candidate)])))return;
 stats.proposals++;if(program.length>1)stats.composed++;
 const e=log(s,'rule-as-operand',{from:m.from,operand:m.rule,program,result:candidate,sourceDomain:s.rule.domain,sourceAxis:obs.focus?.axis??null});remember(s,e);
 emit(s,{kind:'proposal',candidate,base:key(m.rule),sourceRevision:m.revision,program,origin:e.seq,sourceDomain:s.rule.domain,sourceAxis:obs.focus?.axis??null,sourceEvent:s.head},m.from);
 }
 function receive(s,m,obs){
-if(m.kind==='observation'){propose(s,m,obs);return;}
+if(m.kind==='observation'){const ch=channel(m.from,s.id);if(!ch||ch.revision!==m.channelRevision)return;propose(s,m,obs);return;}
+if(m.kind==='mediation-proposal'){
+const ref=m.contract,ch=ref&&channel(ref.from,ref.to),candidate=ch&&applyContract(m.op,ch);
+if(!ch||ch.to!==s.id||!s.links.has(m.from)||ch.revision!==ref.revision||!candidate||candidate.mask!==m.candidate?.mask||candidate.proposals!==m.candidate?.proposals)return;
+if(s.clock-ch.lastClock<16||time-ch.changed<20)return;
+const slot=observedSlot(s,obs);if(slot===null||s.meta[slot]===4){ch.refused++;stats.mediationRefusals++;log(s,'mediation-refused',{from:m.from,contract:ref});return;}
+const before=copy(ch);ch.mask=candidate.mask;ch.proposals=candidate.proposals;ch.revision++;ch.changed=time;ch.lastClock=s.clock;stats.mediationRevisions++;log(s,'mediation-revision',{from:m.from,origin:m.origin,before,after:copy(ch),program:m.op});return;
+}
+if(m.kind==='meta-proposal'){
+const ch=channel(m.from,s.id);if(!ch||!ch.proposals){stats.blockedProposals++;return;}
+const next=applyMeta(m.op,s.meta),g=m.op?.slot;
+if(!next||m.metaRevision!==s.metaRevision||!Array.isArray(m.base)||!equal(m.base,s.meta)||!Array.isArray(m.candidate)||!equal(next,m.candidate)||equal(next,s.meta))return;
+if(!(obs.hist[g]>0&&(obs.repeated||obs.focus?.slot===g))){stats.rejected++;log(s,'metarule-refused',{from:m.from,origin:m.origin,slot:g});return;}
+const before=s.meta.slice();s.meta=next;s.metaRevision++;stats.meta++;remember(s,log(s,'metarule-revision',{from:m.from,origin:m.origin,before,after:next,program:m.op,operandType:'metarule'}));return;
+}
 if(m.kind==='input'){
-if(m.rule){if(validRule(m.rule)&&classify(s.rule,m.rule.domain)&&s.meta[obs.focus?.slot??0]!==4&&alter(s,{...s.rule,table:m.rule.table.slice()},'input-adopted'))stats.accepted++;else{stats.rejected++;log(s,'input-refused',{reason:'local-domain-or-policy'});}}
+if(m.rule){if(validRule(m.rule)&&classify(s.rule,m.rule.domain)&&s.meta[obs.focus?.slot??0]!==4&&alter(s,{...s.rule,table:alignTable(m.rule.table,s.rule.schema)},'input-adopted'))stats.accepted++;else{stats.rejected++;log(s,'input-refused',{reason:'local-domain-or-policy'});}}
 else if(m.row?.length){const v=canonical(m.row);if(s.meta[obs.focus?.slot??0]===4){stats.rejected++;log(s,'input-refused',{reason:'local-policy'});}else{const i=rand(s.row.length);const before=s.row.slice();for(let j=0;j<Math.min(v.length,s.row.length);j++)if(v[j]!==255)s.row[(i+j)%s.row.length]=v[j]%8;log(s,'input-mediated',{before:canonical(before),after:canonical(s.row)});stats.accepted++;}}
 return;
 }
-if(m.kind!=='proposal'||!validRule(m.candidate))return;
+if(m.kind!=='proposal'||!validRule(m.candidate))return;const incoming=channel(m.from,s.id);if(!incoming||!incoming.proposals){stats.blockedProposals++;return;}
 if(m.base!==key(s.rule)||m.sourceRevision!==s.revision){log(s,'proposal-expired',{from:m.from});return;}
-const g=obs.focus?.slot??rand(5),policy=s.meta[g],changedFrame=frameKey(m.candidate)!==frameKey(s.rule);
+const g=observedSlot(s,obs)??0,policy=s.meta[g],changedFrame=frameKey(m.candidate)!==frameKey(s.rule);
 const replay=apply(m.program,s.rule),verified=replay&&key(replay)===key(m.candidate);
 const resolved=(!changedFrame||sources(s,frameOf(m.candidate)).every(Boolean));
 if(verified&&resolved&&policy!==4&&alter(s,m.candidate,'rule-revision',{from:m.from,origin:m.origin,program:m.program,sourceDomain:m.sourceDomain,sourceAxis:m.sourceAxis})){stats.accepted++;s.conflicts=Math.max(0,s.conflicts-1);
-if(m.program?.length&&obs.repeated){const slot=m.program[0].slot??g,before=s.meta.slice(),choice=m.candidate.table[slot];s.meta[slot]=(s.meta[slot]+1+choice)%5;stats.meta++;remember(s,log(s,'metarule-revision',{from:m.from,before,after:s.meta,operandType:'metarule'}));}
 }else{stats.rejected++;s.conflicts++;if(changedFrame)stats.frameRefusals++;log(s,'rejection',{from:m.from,candidate:m.candidate,reason:!verified?'invalid-program':!resolved?'unavailable-predecessor':'local-policy'});
-if(verified&&resolved&&changedFrame&&s.conflicts>=3&&time-s.lastTopology>50&&sites.size<maxSites){const b=make(m.candidate.domain,m.candidate,s);const other=sites.get(m.from);if(other)connect(b,other);stats.domainRejections++;log(s,'distribution-after-refusal',{from:m.from,newSite:b.id,local:s.rule,distributed:b.rule});s.conflicts=0;s.lastTopology=time;}
+if(verified&&resolved&&changedFrame&&obs.focus&&!obs.focus.join&&obs.repeated&&s.meta[g]===4&&time-s.lastTopology>50&&sites.size<maxSites){const b=make(m.candidate.domain,m.candidate,s);const other=sites.get(m.from);if(other)connect(b,other);stats.domainRejections++;log(s,'distribution-after-refusal',{from:m.from,newSite:b.id,local:s.rule,distributed:b.rule});s.conflicts=0;s.lastTopology=time;}
 }
 }
 function dissolve(s){if(sites.size<=minSites||time-s.born<100||time-s.changed<30||time-s.lastTopology<80)return;
 const q=[...s.links].map(id=>sites.get(id)).find(q=>q&&key(q.rule)===key(s.rule)&&equal(canonical(q.row),canonical(s.row))&&time-q.born>28);
-if(!q&&s.conflicts<9)return;
+if(!q||s.inbox.length||q.inbox.length||!equal(s.meta,q.meta)||!s.lastEvent?.focus?.join||!q.lastEvent?.focus?.join)return;
+const ab=channel(s.id,q.id),ba=channel(q.id,s.id);if(!ab?.proposals||!ba?.proposals||!(ab.mask&(1<<s.lastEvent.focus.slot))||!(ba.mask&(1<<q.lastEvent.focus.slot)))return;
 const neighbor=q||[...s.links].map(id=>sites.get(id)).find(Boolean);if(!neighbor)return;
-log(s,'dissolution',{into:neighbor.id,rule:s.rule});for(const id of s.links){const z=sites.get(id);if(z){z.links.delete(s.id);if(z!==neighbor)connect(z,neighbor);}}
+log(s,'dissolution',{into:neighbor.id,rule:s.rule});for(const id of s.links){const z=sites.get(id);if(z){z.links.delete(s.id);channels.delete(channelKey(s.id,z.id));channels.delete(channelKey(z.id,s.id));}}
 for(const e of s.history.slice(-8))remember(neighbor,e);remember(neighbor,log(neighbor,'retention',{from:s.id,before:s.rule,after:neighbor.rule}));sites.delete(s.id);stats.dissolved++;
 }
-function advance(dt){if(!Number.isFinite(dt)||dt<0)return;time+=Math.min(dt,1);const ready=[...sites.values()].filter(s=>time>=s.next);if(ready.length>1){const n=rand(ready.length);ready.push(...ready.splice(0,n));}
+function advance(dt){if(!Number.isFinite(dt)||dt<0)return;time+=Math.min(dt,1);const ready=[...sites.values()].filter(s=>!s.dormant&&time>=s.next);if(ready.length>1){const n=serial%ready.length;ready.push(...ready.splice(0,n));}
 for(const s of ready){if(!sites.has(s.id))continue;s.clock++;stats.steps++;const obs=observe(s);s.lastEvent={clock:s.clock,...obs};
-let idx=s.inbox.findIndex(m=>m.ready<=time&&m.kind!=='observation');if(idx<0)idx=s.inbox.findIndex(m=>m.ready<=time);const msg=idx>=0?s.inbox.splice(idx,1)[0]:null;if(msg)receive(s,msg,obs);
+let idx=s.inbox.findIndex(m=>m.ready<=time&&m.kind!=='observation');if(idx<0)idx=s.inbox.findIndex(m=>m.ready<=time);const msg=idx>=0?s.inbox.splice(idx,1)[0]:null;const rejected=stats.rejected+stats.mediationRefusals;if(msg)receive(s,msg,obs);if(stats.rejected+stats.mediationRefusals>rejected)obs.refused=obs.focus?.from??0;
 const parents=commit(s,msg?{from:msg.from,kind:msg.kind,origin:msg.origin??null,sourceEvent:msg.sourceEvent??null}:null,obs);obs.available=available(s);obs.parents=parents;obs.event=s.head;s.lastEvent={clock:s.clock,...obs};
-if((obs.focus||s.clock%4===0||s.clock===1)&&time-s.lastPublish>=3){s.lastPublish=time;emit(s,{kind:'observation',rule:s.rule,revision:s.revision,obs,sourceEvent:s.head});}
-s.next=time+s.pace*(.65+rng()*.7)*(obs.repeated?1.18:1);if(s.inbox.some(m=>m.ready<=time))s.next=Math.min(s.next,time+.6+rng()*.6);
+if((obs.focus||s.clock%4===0||s.clock===1)&&time-s.lastPublish>=3){s.lastPublish=time;emit(s,{kind:'observation',rule:s.rule,revision:s.revision,meta:s.meta.slice(),metaRevision:s.metaRevision,obs,sourceEvent:s.head});}
+s.next=time+s.pace*(obs.repeated?1.18:1);if(s.inbox.some(m=>m.ready<=time))s.next=Math.min(s.next,time+.6);
+s.quietCount=obs.repeated&&!obs.focus&&!msg&&!s.inbox.length?s.quietCount+1:0;if(s.quietCount>=8){s.dormant=true;s.next=1e15;stats.sleeps++;log(s,'latency');}
 dissolve(s);
 }
 }
 function offer(rowOrRule){const all=[...sites.values()];if(!all.length)return;const s=pick(all),m={kind:'input',ready:time+.2,from:'human'};if(validRule(rowOrRule))m.rule=copy(rowOrRule);else if(Array.isArray(rowOrRule)&&rowOrRule.length)m.row=canonical(rowOrRule.slice(0,128));else return;
-if(s.inbox.length>=24)s.inbox.shift();s.inbox.push(m);stats.inputs++;log(s,'input-offered',{input:m.rule||m.row});}
+if(s.inbox.length>=24)s.inbox.shift();s.inbox.push(m);wake(s,m.ready);stats.inputs++;log(s,'input-offered',{input:m.rule||m.row});}
 function local(index=0){const a=[...sites.values()];return a[((index%a.length)+a.length)%a.length];}
-function snapshot(){return {time,stats:{...stats},sites:[...sites.values()].map(s=>({id:s.id,clock:s.clock,revision:s.revision,rule:copy(s.rule),meta:s.meta.slice(),row:canonical(s.row),links:[...s.links],queued:s.inbox.length,lastEvent:copy(s.lastEvent),memory:s.history.length,head:s.head,events:[...s.events.values()].map(e=>({id:e.id,clock:e.clock,parents:e.parents.slice(),reads:e.reads.slice(),cause:copy(e.cause),row:canonical(e.row),values:e.row.slice()})),available:available(s)})),history:copy(history)};}
+function snapshot(){return {time,stats:copy(stats),channels:[...channels.values()].map(copy),sites:[...sites.values()].map(s=>({id:s.id,clock:s.clock,revision:s.revision,dormant:s.dormant,rule:copy(s.rule),meta:s.meta.slice(),metaRevision:s.metaRevision,row:canonical(s.row),links:[...s.links],queued:s.inbox.length,lastEvent:copy(s.lastEvent),memory:s.history.length,head:s.head,events:[...s.events.values()].map(e=>({id:e.id,clock:e.clock,parents:e.parents.slice(),reads:e.reads.slice(),cause:copy(e.cause),row:canonical(e.row),values:e.row.slice(),novel:copy(e.novel||[]),refused:e.refused??null})),available:available(s)})),history:copy(history)};}
+function inscription(index=0,width=24,height=1){
+const s=local(index);if(!s)return null;width=Math.max(1,Math.min(4096,Math.floor(width)||1));height=Math.max(1,Math.min(256,Math.floor(height)||1));
+const events=[...s.events.values()].slice(-height),rows=[],flags=[];
+for(let y=0;y<height;y++){const e=events[Math.max(0,y-(height-events.length))],r=e.row,vals=[],f=[];for(let i=0;i<width;i++){const j=i%r.length;vals.push(r[j]);f.push((e.novel?.[j]?8:0)|(e.refused===j?16:0));}rows.push(vals);flags.push(f);}
+return {id:s.id,clock:s.clock,event:s.head,rows,flags,dormant:s.dormant};
+}
 function projection(index=0,domain='space'){const a=[...sites.values()].filter(s=>classify(s.rule,domain));if(!a.length)return null;const s=a[((index%a.length)+a.length)%a.length];return {id:s.id,clock:s.clock,revision:s.revision,rule:copy(s.rule),row:canonical(s.row),obs:copy(s.lastEvent)};}
 function ruleArchive(){return [...sites.values()].flatMap(s=>s.history).filter(e=>validRule(e.before)&&validRule(e.after)).sort((a,b)=>(a.seq??-1)-(b.seq??-1)).slice(-64).map(e=>({before:copy(e.before),after:copy(e.after)}));}
-return {advance,offer,snapshot,projection,ruleArchive};
+function checkpoint(){return {version:2,time,serial,uid,rngState,externalRng,rowLength,maxSites,minSites,stats:copy(stats),history:copy(history),channels:[...channels.values()].map(copy),sites:[...sites.values()].map(s=>{const x={...s,links:[...s.links],events:[...s.events],seen:[...s.seen],offered:[...s.offered],lastMismatch:[...s.lastMismatch]};return copy(x);})};}
+function restore(x){
+const fail=()=>{throw Error('invalid operative checkpoint');},num=v=>Number.isFinite(v)&&v>=0,ints=(v,n)=>Number.isSafeInteger(v)&&v>=0&&v<=n;
+if(!x||x.version!==2||!num(x.time)||!ints(x.serial,Number.MAX_SAFE_INTEGER)||!ints(x.uid,Number.MAX_SAFE_INTEGER)||!ints(x.rngState,4294967295)||x.rowLength!==rowLength||!Array.isArray(x.sites)||x.sites.length<minSites||x.sites.length>maxSites||!Array.isArray(x.channels)||x.channels.length>maxSites*(maxSites-1)||!Array.isArray(x.history)||x.history.length>512)fail();
+const isRow=r=>Array.isArray(r)&&r.length===rowLength&&r.every(v=>ints(v,7)),ids=new Set(x.sites.map(s=>s.id));if(ids.size!==x.sites.length)fail();
+for(const raw of x.sites){if(!/^k[1-9][0-9]*$/.test(raw.id)||Number(raw.id.slice(1))>x.uid||!validRule(raw.rule)||!isRow(raw.row)||!isRow(raw.previous)||!isRow(raw.older)||!ints(raw.head,Number.MAX_SAFE_INTEGER)||!ints(raw.clock,Number.MAX_SAFE_INTEGER)||!ints(raw.revision,Number.MAX_SAFE_INTEGER)||!ints(raw.metaRevision,Number.MAX_SAFE_INTEGER)||!Array.isArray(raw.meta)||raw.meta.length!==5||!raw.meta.every(v=>ints(v,4))||!Array.isArray(raw.links)||raw.links.some(id=>id===raw.id||!ids.has(id))||!Array.isArray(raw.events)||raw.events.length<1||raw.events.length>LIMIT.events||!Array.isArray(raw.inbox)||raw.inbox.length>24||!Array.isArray(raw.history)||raw.history.length>32||!Array.isArray(raw.seen)||raw.seen.length>48||!Array.isArray(raw.lastMismatch)||raw.lastMismatch.length>24||!Array.isArray(raw.offered)||raw.offered.length>64||!num(raw.next)||!num(raw.pace)||typeof raw.dormant!=='boolean'||!ints(raw.quietCount,8))fail();
+const ev=new Map(raw.events);if(ev.size!==raw.events.length||!ev.has(raw.head))fail();for(const [id,e] of ev){if(!ints(id,raw.head)||e.id!==id||!isRow(e.row)||!Array.isArray(e.parents)||e.parents.length>2||e.parents.some(p=>!ints(p,id-1))||!Array.isArray(e.reads)||e.reads.some(p=>!ints(p,id-1)))fail();}
+const s={...copy(raw),rule:normalize(raw.rule),links:new Set(raw.links),events:ev,seen:new Map(raw.seen),offered:new Map(raw.offered),lastMismatch:new Map(raw.lastMismatch)};sites.set(s.id,s);
 }
-return Object.freeze({create,apply,validRule,canonical,normalize,frameKey});
+for(const ch of x.channels){const id=channelKey(ch.from,ch.to);if(channels.has(id)||!validContract(ch)||!ints(ch.revision,Number.MAX_SAFE_INTEGER)||!sites.get(ch.from)?.links.has(ch.to)||!sites.get(ch.to)?.links.has(ch.from))fail();channels.set(id,copy(ch));}
+for(const s of sites.values())for(const id of s.links)if(!channel(s.id,id)||!channel(id,s.id))fail();
+for(const k of Object.keys(stats)){if(typeof stats[k]==='number'){if(!num(x.stats?.[k]))fail();stats[k]=x.stats[k];}else{for(const j of Object.keys(stats[k])){if(!num(x.stats?.[k]?.[j]))fail();stats[k][j]=x.stats[k][j];}}}
+time=x.time;serial=x.serial;uid=x.uid;rngState=x.rngState;history.push(...copy(x.history));
+}
+return {advance,offer,snapshot,projection,inscription,ruleArchive,checkpoint};
+}
+return Object.freeze({create,apply,validRule,canonical,normalize,frameKey,pattern,value,stepRow,groups,applyContract});
 })();
 const svOpKey='sv.operativitaet.v1.'+location.pathname+':'+(new URLSearchParams(location.search).get('screen')||'default');
-let svOpArchive=[];try{const a=JSON.parse(localStorage.getItem(svOpKey)||'[]');if(Array.isArray(a))svOpArchive=a.slice(-64).filter(e=>e&&SV_OPERATIVE.validRule(e.before)&&SV_OPERATIVE.validRule(e.after));}catch(_){}
-const SV_MACHINE=SV_OPERATIVE.create({archive:svOpArchive});
-function svOpSave(){try{localStorage.setItem(svOpKey,JSON.stringify(SV_MACHINE.ruleArchive()));}catch(_){}}
-setInterval(svOpSave,60000);addEventListener('pagehide',svOpSave);
+const svStateKey=svOpKey+'.state2';
+let svOpArchive=[],svOpState=null,svStorage={restored:false,saved:false,error:null};
+try{const a=JSON.parse(localStorage.getItem(svOpKey)||'[]');if(Array.isArray(a))svOpArchive=a.slice(-64).filter(e=>e&&SV_OPERATIVE.validRule(e.before)&&SV_OPERATIVE.validRule(e.after));}catch(e){svStorage.error=String(e);}
+try{svOpState=JSON.parse(localStorage.getItem(svStateKey)||'null');}catch(e){svStorage.error=String(e);svStorage.invalid=true;}
+let SV_MACHINE;try{SV_MACHINE=SV_OPERATIVE.create({archive:svOpArchive,state:svOpState});svStorage.restored=!!svOpState;}catch(e){svStorage.error=String(e);svStorage.invalid=true;SV_MACHINE=SV_OPERATIVE.create({archive:svOpArchive});}
+function svOpSave(){if(svStorage.invalid)return;try{localStorage.setItem(svStateKey,JSON.stringify(SV_MACHINE.checkpoint()));svStorage.saved=true;svStorage.error=null;}catch(e){svStorage.saved=false;svStorage.error=String(e);}}
+setInterval(svOpSave,30000);addEventListener('pagehide',svOpSave);
 let svOpTime=performance.now();
 setInterval(()=>{const t=performance.now();SV_MACHINE.advance((t-svOpTime)/1000);svOpTime=t;},125);
-window.svOperativitaet=()=>SV_MACHINE.snapshot();
+window.svOperativitaet=()=>({...SV_MACHINE.snapshot(),storage:{...svStorage}});
 </script>
 <script>
 /* sv v0.3: operative hieroglyphics; public gallery and authenticated admin. */
@@ -1284,7 +1375,7 @@ function kVals(){ return S.mode===6 ? 4+Math.round(P.werte.v*8) : S.mode===7 ? 3
 /* ---------- relational core: classes, inscription, mediation ---------- */
 const SV_REL=Object.freeze({
 blank:255,
-canonical(row){ const map=new Map(), out=new Uint8Array(row.length); row.forEach((v,i)=>{ if(v===255){out[i]=255;return;} if(!map.has(v)) map.set(v,map.size); out[i]=map.get(v); }); return out; },
+canonical(row){return Uint8Array.from(SV_OPERATIVE.canonical(row));},
 palette(n,size=16,rng=Math.random){ const a=Array.from({length:n},(_,i)=>i); for(let i=n-1;i>0;i--){const j=Math.floor(rng()*(i+1)); [a[i],a[j]]=[a[j],a[i]];} return a.slice(0,size); },
 rebind(bel,slot,id){ const at=bel.indexOf(id); if(at===slot)return false; if(at>=0)bel[at]=bel[slot]; bel[slot]=id; return true; },
 classify(d,width,k){ if(!Number.isFinite(d)||d>=width*(k-1))return 255; return d<0?0:1+Math.floor(d/width); },
@@ -1312,99 +1403,12 @@ if(ids.size>voc.length)return {pat:[],signs:[],kind:'nicht-vermittelbar'};
 for(let i=voc.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[voc[i],voc[j]]=[voc[j],voc[i]];}
 return {pat,signs:pat.map(v=>v===255?null:voc[v]),kind};
 }
-/* ---------- operative plasticity: local rules as data ----------
-Artistic model, not a formal proemial/transjunctional calculus.
-A site can only revise its own rule on fresh structural evidence from another site.
-No global rule scheduler, code evaluation, new visual modes, or network messages. */
-const PLASTIC={active:false,base:null,sites:new Map(),serial:0};
-const PLASTIC_OP=Object.freeze({
-evidence(before,after,cols,rows){
-if(!before||before.length!==after.length||cols*rows!==after.length||cols<1||rows<1)return null;
-let joins=0,splits=0,focus=null,seen=0; const blank=255;
-for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
-const i=y*cols+x; for(let axis=0;axis<(rows>1?2:1);axis++){
-const j=axis?((y+1)%rows)*cols+x:y*cols+(x+1)%cols;
-if(i===j)continue;
-const a=before[i],b=before[j],c=after[i],d=after[j];
-if(a===blank||b===blank||c===blank||d===blank||(a===b)===(c===d))continue;
-const join=c===d; if(join)joins++; else splits++;
-if(Math.random()<1/++seen){
-const h=axis?((y+rows-1)%rows)*cols+x:y*cols+(x+cols-1)%cols;
-focus={a:join?a:c,b:join?b:d,pattern:before[h]===blank?null:pat(before[h],a,b),join};
-}
-}
-}
-return seen?{joins,splits,focus}:null;
-},
-revise(kind,rule,event){
-const f=event.focus; if(!f)return null; const integrate=f.join;
-if(kind==='row'){
-const g=f.pattern; if(g==null||g<0||g>4)return null;
-const choices=CLAV.map[g].filter(x=>x!==rule[g]&&(integrate?x!==3:x===3));
-if(!choices.length)return null;
-const next=rule.slice(); next[g]=choices[Math.floor(Math.random()*choices.length)];return next;
-}
-if(kind==='field'){
-const d=integrate?1:-1, lo=Math.max(0,Math.min(7,rule[0]+d)),hi=Math.max(lo+1,Math.min(8,rule[1]+d));
-return lo===rule[0]&&hi===rule[1]?null:[lo,hi];
-}
-if(kind==='context'){
-const a=f.a,b=f.b;if(a===b||a>=rule.length||b>=rule.length)return null;
-const next=rule.slice();
-if(integrate){if(rule[a]===rule[b])return null;for(let i=0;i<next.length;i++)if(rule[i]===rule[b])next[i]=rule[a];}
-else {if(rule[a]!==rule[b])return null;const used=new Set(rule);let v=0;while(used.has(v))v++;if(v>=rule.length)return null;next[b]=v;}
-return next;
-}
-return null;
-}
-});
-function plasticSession(){
-const active=!!(GEN.on&&S.poi&&P.gtiefe.v>0&&!(typeof SYNC!=='undefined'&&SYNC.quiet));
-if(active!==PLASTIC.active||P.regel.b!==PLASTIC.base){PLASTIC.sites.clear();PLASTIC.base=P.regel.b;PLASTIC.active=active;}
-}
-function plasticSite(id,kind,initial,t){
-let p=PLASTIC.sites.get(id);
-if(!p||p.rule.length!==initial.length){p={id,kind,rule:initial.slice(),revision:0,event:null,seen:new Map(),next:t+3,prev:null,observed:-Infinity,accepted:0,rejected:0,last:null};PLASTIC.sites.set(id,p);}
-return p;
-}
-function plasticReceive(p,t){
-if(t<p.next)return;
-const idx=p.id==='row'?0:p.id==='field'?1:2+(Number(p.id.split(':')[1])||0);
-const q=SV_MACHINE.projection(idx,'space');if(!q)return;
-const key=q.id+':'+q.revision+(p.kind==='context'?':'+q.clock:'');
-if(p.opKey===key)return;p.opKey=key;
-p.next=t+6+10*(1-P.gtiefe.v);
-let rule;
-if(p.kind==='row') rule=q.rule.table.slice();
-else if(p.kind==='field'){
-const fresh=q.rule.table.filter(v=>v===3).length;const lo=Math.max(0,Math.min(5,5-fresh)),hi=Math.min(8,lo+2+Math.floor(fresh/2));rule=[lo,hi];
-}else if(p.kind==='context'){
-const raw=q.row.slice(0,p.rule.length);if(raw.length!==p.rule.length)return;rule=raw.map(x=>x%p.rule.length);
-}
-if(!rule||rule.length!==p.rule.length)return;
-if(rule.every((v,i)=>v===p.rule[i]))return;
-p.last={from:q.id,sourceRevision:q.revision,sourceRule:q.rule.table.slice(),before:p.rule.slice(),after:rule.slice(),t};
-p.rule=rule;p.revision++;p.accepted++;
-}
-function plasticPublish(p,e,t){if(e)p.event={...e,t,seq:++PLASTIC.serial,revision:p.revision,rule:p.rule.slice()};}
-function plasticRow(row,k,t){
-if(!PLASTIC.active||S.kart===CLV)return automatNext(row,k);
-const p=plasticSite('row','row',ruleOf(),t);plasticReceive(p,t);
-const out=automatNext(row,k,p.rule);plasticPublish(p,PLASTIC_OP.evidence(row,out,row.length,1),t);return out;
-}
-function plasticField(F,cols,rows,k,t){
-if(!PLASTIC.active||S.kart===CLV)return flaecheNext(F,cols,rows,k);
-const p=plasticSite('field','field',fieldRule(),t);plasticReceive(p,t);
-const out=flaecheNext(F,cols,rows,k,p.rule);plasticPublish(p,PLASTIC_OP.evidence(F,out,cols,rows),t);return out;
-}
-function plasticContext(ci,k,t){
-if(!PLASTIC.active)return null;
-const p=plasticSite('context:'+ci,'context',Array.from({length:k},(_,i)=>i),t);plasticReceive(p,t);return p;
-}
-function plasticObserveContext(p,F,cols,rows,t){
-if(!p||t-p.observed<1)return;
-const e=PLASTIC_OP.evidence(p.prev,F,cols,rows);p.prev=F.slice();p.observed=t;plasticPublish(p,e,t);
-}
+/* ---------- projection of operative events, not a second plasticity engine ---------- */
+const PLASTIC={active:false};
+function plasticSession(){PLASTIC.active=opVisualActive();}
+function plasticRow(row,k,t){if(!PLASTIC.active||S.kart===CLV)return automatNext(row,k);const q=SV_MACHINE.inscription(0,row.length);return q?Uint8Array.from(SV_OPERATIVE.canonical(q.rows[0])):row;}
+function plasticField(F,cols,rows,k,t){if(!PLASTIC.active||S.kart===CLV)return flaecheNext(F,cols,rows,k);const q=SV_MACHINE.inscription(1,cols,rows);return q?Uint8Array.from(SV_OPERATIVE.canonical(q.rows.flat())):F;}
+function plasticContext(ci,k,t){if(!PLASTIC.active)return null;const q=SV_MACHINE.inscription(ci,k);return q?{rule:SV_OPERATIVE.canonical(q.rows[0])}:null;}
 const MED={a:0,d:0,u:1,seen:-Infinity};
 function mediationAt(t){return t-MED.seen<1?MED:{a:0,d:0,u:1};}
 function replyKind(t,r=Math.random()){
@@ -1430,7 +1434,7 @@ a.fill(0); return false;
 }
 function kCap(a,n){ n=n||16; const i=[...a].findIndex(v=>v>=n); return i<0?[...a]:[...a].slice(0,i); }
 function normal(r){ return SV_REL.canonical(r); }
-function pat(l,c,r){ if(l===c&&c===r) return 0; if(l===c) return 1; if(l===r) return 2; if(c===r) return 3; return 4; }
+function pat(l,c,r){return SV_OPERATIVE.pattern(l,c,r);}
 function ruleOf(){ return clavRule(); }
 /* ---------- claviatur (kaehr): a morphic automaton whose rule is played on 15 keys ----------
 the five patterns of a neighbourhood — aaa aab aba abb abc — each get a result that is only defined as
@@ -1441,9 +1445,18 @@ const CLAV={sel:[0,0,1,0,3],reset:true,row:null,step:0,next:0,slot:0,drift:0,reg
 map:[[1,3],[1,2,3],[0,1,3],[0,1,3],[0,1,2,3]], base:[2,3,3,3,4]};
 function clavRule(){ if(P.regel.v!==CLAV.regel){ CLAV.regel=P.regel.v; let n=Math.floor(P.regel.v*215.999); CLAV.sel=CLAV.base.map(b=>{ const d=n%b; n=Math.floor(n/b); return d; }); }
 return CLAV.sel.map((d,g)=>CLAV.map[g][d]); }
-function clavKey(i){ const M=MORPH[i]; if(!M) return; const g=pat(M[0],M[1],M[2]), mx=Math.max(M[0],M[1],M[2]);
+const CLAV_KEYS='qwertasdfghyxcv';
+function clavKeyboard(e){
+if(S.kart!==CLV||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey||e.isComposing||typeof e.key!=='string'||e.key.length!==1) return false;
+const k=e.key.toLowerCase(), i=CLAV_KEYS.indexOf(k);
+if(i<0&&k!=='b') return false;
+e.preventDefault();
+if(!e.repeat){ if(k==='b') clavRandom(); else clavKey(i); }
+return true;
+}
+function clavKey(i){ const M=MORPH[i]; if(!M) return; clavRule(); const g=pat(M[0],M[1],M[2]), mx=Math.max(M[0],M[1],M[2]);
 const res=M[3]>mx?3:M[3]===M[1]?1:M[3]===M[0]?0:2; CLAV.sel[g]=CLAV.map[g].indexOf(res); SV_MACHINE.offer({domain:'space',table:CLAV.sel.map((d,i)=>CLAV.map[i][d])}); flash('claviatur '+clavName()); }
-function clavRandom(){ CLAV.sel=CLAV.base.map(b=>Math.floor(Math.random()*b)); flash('claviatur '+clavName()); }
+function clavRandom(){ clavRule(); CLAV.sel=CLAV.base.map(b=>Math.floor(Math.random()*b)); SV_MACHINE.offer({domain:'space',table:CLAV.sel.map((d,i)=>CLAV.map[i][d])}); flash('claviatur '+clavName()); }
 function clavName(){ const P5=['aaa','aab','aba','abb','abc'], L='abcd'; return CLAV.sel.map((d,g)=>{ const p=P5[g], res=CLAV.map[g][d];
 const x=res===3?L[new Set(p).size]:res===0?p[0]:res===1?p[1]:p[2]; return p+x; }).join(' '); }
 function clavTick(t,k){
@@ -1460,13 +1473,7 @@ KM.list=KM.list.filter(m=>!(m.clav&&t>m.tHold+1.2));
 const vals=kCap(normal(CLAV.row)); const m=kmStart(t,vals,false,kmDir(),r); if(m){ m.clav=true; m.clavSlot=slot; m.tHold=Math.max(m.tWrite+.2,t+every*R-.3); }
 CLAV.slot=(CLAV.slot+1)%R;
 }
-function automatNext(row,k,rule=ruleOf()){
-const n=row.length, o=new Uint8Array(n);
-for(let i=0;i<n;i++){ const l=row[(i-1+n)%n], c=row[i], r=row[(i+1)%n]; const ch=rule[pat(l,c,r)];
-if(ch===0) o[i]=l; else if(ch===1) o[i]=c; else if(ch===2) o[i]=r;
-else { let v=0; while(v===l||v===c||v===r) v++; o[i]=v; } }
-return o;
-}
+function automatNext(row,k,rule=ruleOf()){return Uint8Array.from(SV_OPERATIVE.stepRow(row,rule));}
 const RULES=[[0,4],[1,4],[1,5],[2,5],[2,6],[1,6],[3,6],[2,7],[3,7],[0,3],[1,3],[2,8]];
 function fieldRule(){return RULES[Math.min(RULES.length-1,Math.max(0,Math.floor(P.regel.v*RULES.length)))];}
 function flaecheNext(F,cols,rows,k,rule=fieldRule()){
@@ -1576,7 +1583,6 @@ const d=thumbData[i].data, C=META.cell, p=((Math.floor(v*C))*C+Math.floor(u*C))*
 const fine=(d[p]-128)/6; return fine<20?fine:Math.max((255-d[p+2])*.5,20);
 }
 function ktInit(n){
-for(const id of PLASTIC.sites.keys())if(id.startsWith('context:'))PLASTIC.sites.delete(id);
 const N=K.cols*K.rows; Object.assign(KT,{n,N,cols:K.cols,rows:K.rows,primed:false,originX:Math.random()*W,originY:Math.random()*H,cont:new Uint8Array(N),F:[],pv:new Int16Array(N).fill(-1),pm:new Int8Array(N),L:new Float32Array(N),sg:new Int16Array(N),oldL:new Float32Array(N),oldS:new Int16Array(N),rise:new Float32Array(N),ctx:[]});
 for(let y=0;y<K.rows;y++) for(let x=0;x<K.cols;x++) KT.cont[y*K.cols+x]=SV_REL.owner(x,y,n,POIESIS.seed);
 for(let c=0;c<n;c++){ KT.F.push(new Uint8Array(N).fill(SV_REL.blank));
@@ -1606,7 +1612,6 @@ const u=(co*px-si*py)/sc+.5, v=(si*px+co*py)/sc+.5;
 const v0=SV_REL.classify(sdAtlas(c.lead,u,v),bw*c.bandScale,kmax);
 F[y*K.cols+x]=local&&v0!==SV_REL.blank?local.rule[v0]:v0;
 }
-plasticObserveContext(local,F,K.cols,K.rows,t);
 });
 const tol=(1-P.strenge.v)*.75, decay=Math.exp(-Math.max(0,dt)/(.05+Math.pow(P.abdruck.v,2)*6));
 let m=0, ma=0, md=0, mu=0; if(K.inst.length<KT.N*8) K.inst=new Float32Array(KT.N*8);
@@ -1670,6 +1675,7 @@ const ZERO12=new Float32Array(64);
 const KM={list:[],next:2,pending:null,fan:null,morph:0}, kbBuf=new Float32Array(64), kbO=new Float32Array(64);
 function kmContent(k,len,kind){
 if(kind===undefined) kind=S.mode-5;
+if(opVisualActive()&&S.kart!==CLV){const q=SV_MACHINE.inscription(Math.max(0,kind),len);if(q)return SV_OPERATIVE.canonical(q.rows[0]);}
 if(kind===1&&K.row){ const q=opVisualActive()&&S.kart!==CLV?SV_MACHINE.projection(0,null):null;let r=q?.row?.length?q.row:K.row; const out=[]; const start=Math.floor(Math.random()*r.length), sign=Math.random()<.5?-1:1; for(let i=0;i<len;i++) out.push(r[HET.mod(start+i*sign,r.length)]); return [...normal(Uint8Array.from(out))]; }
 if(kind===2&&K.field){ const y=Math.floor(Math.random()*K.rows), x=Math.floor(Math.random()*K.cols); const out=[], axis=Math.random()<.5, sign=Math.random()<.5?-1:1; for(let i=0;i<len;i++) out.push(K.field[HET.mod(y+(axis?i*sign:0),K.rows)*K.cols+HET.mod(x+(axis?0:i*sign),K.cols)]); return [...normal(Uint8Array.from(out))]; }
 const st=streamNew(k), out=[]; for(let i=0;i<len;i++) out.push(streamNext(st,k)); return out;
@@ -1682,6 +1688,7 @@ const [ax,ay]=MIL.place(1);return {ax,ay,f,offset:0};
 function kmBlock(t,k,kind,dir){
 const n=2+Math.floor(Math.random()*3), len=4+Math.floor(Math.random()*(4+P.werte.v*7));
 let row=Uint8Array.from(kmContent(k,len,kind)); const lanes=[];
+if(opVisualActive()&&S.kart!==CLV){const q=SV_MACHINE.inscription(kind||0,len,n);if(q)return kmGroup(t,q.rows.map(r=>kCap(normal(r))),dir,2,.25);}
 for(let j=0;j<n;j++){lanes.push(kCap(normal(row))); row=automatNext(row,k);}
 return kmGroup(t,lanes,dir,2,.25);
 }
@@ -1815,7 +1822,7 @@ the rule says 'same as left / self / right' or 'new' — one of the 216 compound
 at a seam the window belongs to two contextures: both rules are applied. if they agree, that is the result (mediation);
 if they disagree, both offers are rejected and the cell becomes new to the window and to both offers (transjunction).
 this agree/reject decision is our formalisation — kaehr gives no full definition of the composition.
-· contexture 1 is played: it follows the claviatur (CLAV.sel). contextures 2 and 3 play themselves.
+· in manual mode: contexture 1 follows the claviatur; in automatic mode: all three segments inscribe actual operative events.
 · memristive: when a contexture's segment repeats a configuration it had (a loop), its own rule changes one key —
 the history of the run changes which rules apply.
 · co-algebraic: the rule is never fixed; it is selected while the stream runs (by the keys, by the loops).
@@ -1823,19 +1830,25 @@ the history of the run changes which rules apply.
 only relations are shown (different from the left? from the step before? new? rejected?) — renaming all values changes nothing. */
 const MD={N:0,R:0,cpx:2,cur:null,head:0,tex:null,ph:0,frac:0,ctx:[{sel:null},{sel:[1,1,2,0,3],seen:new Map()},{sel:[0,2,0,1,2],seen:new Map()}],seam:[0,0,0],P:null,row:null,stepN:0};
 MD.ctx[0].seen=new Map();
-function mdRule(c){ const q=opVisualActive()&&c>0?SV_MACHINE.projection(c-1,'space'):null;return q?q.rule.table:c===0?clavRule():MD.ctx[c].sel.map((d,g)=>CLAV.map[g][d]); }
+function mdRule(c){return c===0?clavRule():MD.ctx[c].sel.map((d,g)=>CLAV.map[g][d]);}
 function mdCtx(i){ const N=MD.N, a=MD.seam; for(let k=0;k<3;k++){ const s0=a[k], s1=a[(k+1)%3]; if(s0<=s1? i>=s0&&i<s1 : i>=s0||i<s1) return k; } return 0; }
-function mdApply(ch,l,c,r){ if(ch===0) return l; if(ch===1) return c; if(ch===2) return r; let v=0; while(v===l||v===c||v===r) v++; return v; }
+function mdApply(ch,l,c,r){return SV_OPERATIVE.value(ch,l,c,r);}
 function mdInit(){const N=MD.N=240,R=MD.R=256;
 MD.cur=new Uint8Array(N);MD.row=new Uint8Array(N);MD.history=new Uint8Array(N*R);MD.seam=[0,80,160];
 for(let i=0;i<N;i++)MD.cur[i]=Math.floor(Math.random()*3);
-MD.head=0;MD.ctx.forEach(c=>c.seen=new Map());for(let i=0;i<R;i++)mdStep();MD.dirty=true;
+MD.head=0;MD.ctx.forEach(c=>c.seen=new Map());if(opVisualActive()&&S.kart!==CLV){for(let k=0;k<3;k++){const a=Math.floor(k*N/3),b=Math.floor((k+1)*N/3),q=SV_MACHINE.inscription(k,b-a,R);if(q)for(let y=0;y<R;y++)for(let i=a;i<b;i++){const j=i-a;MD.history[y*N+i]=(q.rows[y][j]&7)|q.flags[y][j]|(k<<5);}}MD.head=R-1;mdProjection();}else for(let i=0;i<R;i++)mdStep();MD.dirty=true;
 }
 function mdUpload(){if(!MD.tex){MD.tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,MD.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,MD.N,MD.R,0,gl.RED,gl.UNSIGNED_BYTE,null);
 for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST);
 for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);MD.dirty=true;}
 if(MD.dirty){gl.bindTexture(gl.TEXTURE_2D,MD.tex);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,MD.N,MD.R,gl.RED,gl.UNSIGNED_BYTE,MD.history);gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);MD.dirty=false;}}
+function mdProjection(){
+const N=MD.N,keys=[],out=new Uint8Array(N),values=new Uint8Array(N);
+for(let k=0;k<3;k++){const a=Math.floor(k*N/3),b=Math.floor((k+1)*N/3),q=SV_MACHINE.inscription(k,b-a);if(!q)return;keys.push(q.id+':'+q.event);for(let i=a;i<b;i++){const j=i-a,v=q.rows[0][j];values[i]=v;out[i]=(v&7)|q.flags[0][j]|(k<<5);}}
+const key=keys.join('|');if(MD.opKey===key)return;MD.opKey=key;MD.cur=values;MD.row.set(out);MD.stepN++;MD.head=(MD.head+1)%MD.R;MD.history.set(out,MD.head*N);MD.dirty=true;
+}
 function mdStep(){
+if(opVisualActive()&&S.kart!==CLV){mdProjection();return;}MD.opKey=null;
 const N=MD.N, a=MD.cur, o=new Uint8Array(N), out=MD.row, rules=[mdRule(0),mdRule(1),mdRule(2)];
 for(let i=0;i<N;i++){ const l=a[(i-1+N)%N], c=a[i], r=a[(i+1)%N], p=pat(l,c,r), k=mdCtx(i), kl=mdCtx((i-1+N)%N), kr=mdCtx((i+1)%N);
 let v, nw=0, rj=0;
@@ -1853,7 +1866,7 @@ C.seen.set(h,MD.stepN); if(C.seen.size>96) C.seen.delete(C.seen.keys().next().va
 for(let k=1;k<3;k++)if(Math.random()<.04){const lo=k===1?12:MD.seam[1]+12,hi=k===1?MD.seam[2]-12:N-12;MD.seam[k]=Math.max(lo,Math.min(hi,MD.seam[k]+(Math.random()<.5?-1:1)));}
 for(let i=0;i<N;i++)out[i]=(out[i]&248)|(o[i]&7);MD.cur=o; MD.stepN++;
 MD.head=(MD.head+1)%MD.R;MD.history.set(out,MD.head*N);MD.dirty=true; }
-function mdDisturb(nx){ if(!MD.cur) return; const i=Math.floor(nx*MD.N)%MD.N, a=MD.cur, N=MD.N; let v=0; while(v===a[(i-1+N)%N]||v===a[i]||v===a[(i+1)%N]) v++; a[i]=v; }
+function mdDisturb(nx){ if(!MD.cur||opVisualActive()&&S.kart!==CLV) return; const i=Math.floor(nx*MD.N)%MD.N, a=MD.cur, N=MD.N; let v=0; while(v===a[(i-1+N)%N]||v===a[i]||v===a[(i+1)%N]) v++; a[i]=v; }
 const FS_MD=`#version 300 es
 precision highp float; precision highp int; uniform highp sampler2D uMd; uniform ivec2 uMdN; uniform int uHead; uniform float uCpx, uFrac; out vec4 o;
 uint mh(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
@@ -1950,7 +1963,7 @@ L.next=t+(on?40+Math.random()*110:60+Math.random()*180)/Math.max(.4,CLK.speed||1
 }
 /* ---------- schrift, die sich selbst rechnet (unten) ----------
 the line does not run through: it is one row of a morphoCA whose cells are signs.
-every step rewrites it in place by the rule that holds now (the operative core's, else the claviatur's):
+in automatic mode it inscribes actual operative events; otherwise it follows the claviatur:
 a sign becomes like its left or right neighbour, stays, or becomes new. values are only names:
 which sign stands for which value (the 'belegung') can be renamed without changing the structure —
 when the row returns to a configuration it already had, one name is changed: the same kenogram, written otherwise. */
@@ -1962,9 +1975,9 @@ R_=TK.row={n,h,v:Uint8Array.from({length:n},()=>Math.floor(Math.random()*3)),bel
 R_.cells=[...R_.v].map((v,i)=>tkCell({},bel[v],x0+i*cw,y,h,cw,t-9)); }
 R_.cells.forEach((c,i)=>{ c.x=x0+i*cw; c.y=y; });
 if(t<R_.next) return; R_.next=t+(60/bpm())*(3+Math.random()*3);
-const q=typeof opVisualActive==='function'&&opVisualActive()?SV_MACHINE.projection(0,null):null, rule=q&&q.rule?q.rule.table:clavRule();
-const a=R_.v, o=new Uint8Array(n);
-for(let i=0;i<n;i++){ const l=a[(i-1+n)%n], c=a[i], r=a[(i+1)%n]; o[i]=mdApply(rule[pat(l,c,r)],l,c,r)%8; }
+const q=opVisualActive()&&S.kart!==CLV?SV_MACHINE.inscription(0,n):null;
+if(q&&R_.opKey===q.id+':'+q.event)return;R_.opKey=q?q.id+':'+q.event:null;
+const o=q?Uint8Array.from(q.rows[0]):automatNext(R_.v,8,clavRule());
 const sig=SV_OPERATIVE.canonical(o).join(''); if(R_.seen.has(sig)){ const k=o[Math.floor(Math.random()*n)]; R_.bel[k]=word(WC[Math.floor(Math.random()*5)]); R_.seen.clear(); R_.renamed=t; }
 R_.seen.set(sig,1); if(R_.seen.size>40) R_.seen.delete(R_.seen.keys().next().value);
 for(let i=0;i<n;i++){ const id=R_.bel[o[i]]; if(id!==R_.cells[i].id) tkCell(R_.cells[i],id,R_.cells[i].x,y,h,cw,t+i*.03); }
@@ -2458,7 +2471,7 @@ sec('schriftspuren',[['´','nachrichtenspur unten '+v(TK.on?'an':'aus')],['shift
 sec('rand',[['^','zeichenketten am rand '+v(RAND.on?'an':'aus')],['shift ^','spiegeln über die mittelachse '+v(RAND.mirror?'ja':'nein')],['alt ^ / alt shift ^','andere kette '+v(RAND.L+1)+' / größe']])+
 sec('abdruck',[['shift 9 · alt ↵','eine zeichnung brennt sich übers ganze bild · halten: sie bleibt · los: 12,7 s verblassen']])+
 sec('halten',[['shift leer','alles hält · tippen: ein takt · halten: solange gehalten']])+
-sec('claviatur · galerie',[['→ bis claviatur','lightpad: 15 pads = 15 morphogramme (aaa→a … abc→d) · pad 16 würfelt eine regel'],['F7','ohne admin: '+v(typeof SYNC!=='undefined'?SYNC.abw:'stille')],['F8','poiesis (abwesenheit im bild, nur generativ) '+v(S.poi?'an':'aus')]])+
+sec('claviatur · galerie',[['→ bis claviatur','nur hier: q w = aaa · e r t = aab · a s d = aba · f g h = abb · y x c v = abc · b würfelt · shift buchstabe schreibt'],['F7','ohne admin: '+v(typeof SYNC!=='undefined'?SYNC.abw:'stille')],['F8','poiesis (abwesenheit im bild, nur generativ) '+v(S.poi?'an':'aus')]])+
 sec('gedächtnis',[['shift 6','standbild '+v(SNAP.list.length+' gehalten')],['shift 7 / 8','überlagerung / anderes bild'],['alt 1–0','szene · shift: halten']])+
 sec('hand',[['links ziehen','spur aus zeichen · shift: größe · alt: streuung · ctrl: dauer'],['mitte','zeichen greifen und verschieben'],['doppelklick / alt leer','kreis aus zeichen'],['rad','nur um den zeiger: größe · shift vierteldrehung · alt stärke · ctrl dauer · alt shift fein'],['zwei finger','größe · tempo · streuung'],['rechts halten','wolken nur an der hand · rad: weite · shift rad: wie weit zurück'],['alt z / alt a','zeiger '+v(ZG.img?'im bild':'über dem bild')+' / schwillt '+v(S.swell?'ab und zu':'nie')],['alt o · tab · esc','hinweise · vollbild · diese tafel']])+
 grid('nanoKONTROL2 · seite '+(NK.page+1)+' '+pg+' · cycle wechselt · marker set halten: fein',
@@ -2906,6 +2919,7 @@ if(signs.length&&GEN.on&&FR.on){ FR.reply={at:now()+1.1,signs}; }
 }
 addEventListener('keydown',e=>{
 if(e.target.tagName==='INPUT'||e.metaKey||e.ctrlKey) return;
+if(clavKeyboard(e)) return;
 if(e.code==='F8'&&!ROLE.gal&&!e.repeat){ e.preventDefault(); S.poi=S.poi?0:1; flash('poiesis '+(S.poi?'an':'aus')); return; }
 if(e.code==='F7'&&!ROLE.gal&&!e.repeat){ e.preventDefault(); SYNC.abw=SYNC.abw==='generativ'?'stille':'generativ'; try{ localStorage.setItem(svStore('abw'),SYNC.abw); }catch(e){} SYNC.last=''; flash('ohne admin: '+(SYNC.abw==='generativ'?'generativ':'stille')); return; }
 if(e.code==='Space'&&e.shiftKey&&!e.altKey){ e.preventDefault(); if(!e.repeat) haltDown(); return; }
@@ -3156,7 +3170,6 @@ function lpMsg(d){ const st=d[0]&0xF0, ch=d[0]&15, a=d[1], b=d[2], key=ch+':'+a;
 if(st===0x90&&b>0){
 if(LP.learn){ if(LP.learn.map[a]==null){ LP.learn.map[a]=LP.learn.i++; flash('pad '+LP.learn.i+'/16 · '+EFN[LP.learn.i-1]); }
 if(LP.learn.i>=16){ LP.pad=LP.learn.map; LP.learn=null; try{ localStorage.setItem(svStore('pads'),JSON.stringify(LP.pad)); }catch(e){} flash('pads eingelernt'); } return; }
-if(S.kart===CLV){ const i=padOf(a); if(i<15) clavKey(i); else clavRandom(); return; }
 lpEnd(key); const i=padOf(a), T={i,p:.25+b/127*.5,gx:0,gy:0,y74:null,ch,t0:now(),deep:0};
 if(EF.latch[i]>0){ EF.latch[i]=0; T.ign=true; flash(EFN[i]+' los'); }
 else flash(EFN[i]);
