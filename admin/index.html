@@ -1908,7 +1908,8 @@ let c=FIG.cur;
 if(!c&&on&&!quiet&&t>FIG.next){
 const h=H*(.78+Math.random()*.18)*(.7+P.figur.v*.4), w=h*FIG.w/FIG.h;
 const [px]=typeof MIL!=='undefined'?MIL.place(3):[Math.random()*W];
-const x=Math.max(w*.1,Math.min(W-w*1.1,px-w*.5)), y=(H-h)*(.3+Math.random()*.4);
+const lo=RAND.on?W*.24:w*.1, hi=RAND.on?W*.76-w:W-w*1.1;   /* keeps clear of the edge chains */
+const x=Math.max(lo,Math.min(Math.max(lo,hi),px-w*.5)), y=(H-h)*(.3+Math.random()*.4);
 const a=Math.floor(Math.random()*FIG.n);
 c=FIG.cur={x,y,w,h,a,b:a,mix:1,t0:t,life:(30+Math.random()*50)*(.6+P.figur.v*.8),hold:t+5+Math.random()*7,fade:0,env:0,flip:Math.random()<.5};
 mdDisturb((x+w*.5)/W); KM.next=Math.min(KM.next||1e9,t+3);
@@ -1927,6 +1928,26 @@ gl.useProgram(FIG.P.p); gl.bindVertexArray(fsVAO); gl.activeTexture(gl.TEXTURE0)
 if(c) gl.uniform4f(FIG.P.u.uRect,c.flip?c.x+c.w:c.x,c.y,c.flip?-c.w:c.w,c.h); else gl.uniform4f(FIG.P.u.uRect,0,0,1,1);
 gl.uniform3f(FIG.P.u.uPose,c?c.a:0,c?c.b:0,c?c.mix*c.mix*(3-2*c.mix):0); gl.uniform1f(FIG.P.u.uAmt,amt); gl.uniform1f(FIG.P.u.uN,FIG.n); gl.uniform1f(FIG.P.u.uT,t);
 gl.drawArrays(gl.TRIANGLES,0,3); gl.colorMask(true,true,true,true); }
+/* ---------- schrift & rand im fluss: the writing line, the syntax line and the edge chains belong to the life of the picture ----------
+when the machine runs on its own (generativ), each of the three comes and goes by itself:
+its moment is read from a place of the operative core (a focus calls it, a repetition lets it rest),
+and from the picture: the writing comes when there are few signs, the edge chains when the middle is full,
+the syntax line when kenograms are about. every change is slow. a hand on the key keeps its decision for three minutes. */
+const ORG={lock:0,L:[{k:'tk',next:8},{k:'top',next:20},{k:'rand',next:14}]};
+function orgSet(k,on){ if(k==='tk') TK.on=on; else if(k==='top') TK.top=on; else if(on!==RAND.on){ RAND.on=on; if(on) RAND.b0=null; } }
+function orgGet(k){ return k==='tk'?TK.on:k==='top'?TK.top:RAND.on; }
+function orgLayers(t){
+if(!GEN.on||(typeof SYNC!=='undefined'&&SYNC.quiet)){ return; }
+if(t<ORG.lock) return;
+const live=voices.filter(v=>v.tr==null&&!v.typed), mass=Math.min(1,live.reduce((a,v)=>a+v.sc*v.sc,0)/2.5), kn=Math.min(1,KM.list.length/8);
+ORG.L.forEach((L,i)=>{ if(t<L.next) return;
+const q=typeof SV_MACHINE!=='undefined'?SV_MACHINE.projection(i,null):null, o=q&&q.obs;
+const pic=L.k==='tk'?(1-mass):L.k==='rand'?mass:kn;
+const p=Math.max(.05,Math.min(.9,.25+.4*pic+(o&&o.focus?.2:0)-(o&&o.repeated?.15:0)));
+const on=Math.random()<p; if(on!==orgGet(L.k)){ orgSet(L.k,on); if(L.k==='rand'&&on&&Math.random()<.5) RAND.mirror=Math.random()<.4; }
+else if(L.k==='rand'&&on&&Math.random()<.35) randNext();
+L.next=t+(on?40+Math.random()*110:60+Math.random()*180)/Math.max(.4,CLK.speed||1); });
+}
 /* ---------- loop ---------- */
 /* ---------- immanenz: local mediation, not a rendered material ----------
 Each inscription family has its own observation and retention field.
@@ -1983,7 +2004,7 @@ requestAnimationFrame(loop); WD.f=performance.now();
 const pn=performance.now(), fps=15+Math.round(P.bildrate.v*45);
 if(pn-lastFrameP<1000/fps-2) return; lastFrameP=pn;
 if(HALT.hold||performance.now()<HALT.until) return;
-resize(); const t=now(); MIL.step(t); patchPre(); genStep(t); patchTick(t); plasticSession(); LFO.tick(); freeTick(t); efTick(t); { const dt=Math.min(.1,t-(TK.lt||t)); TK.lt=t; tkTick(t,dt); tkDraw(t); }
+resize(); const t=now(); MIL.step(t); patchPre(); genStep(t); orgLayers(t); patchTick(t); plasticSession(); LFO.tick(); freeTick(t); efTick(t); { const dt=Math.min(.1,t-(TK.lt||t)); TK.lt=t; tkTick(t,dt); tkDraw(t); }
 if(TX.lines.flat().length && t-TX.last>40){ TX.lines.flat().forEach(c=>c&&release(c)); TX.lines=[[]]; }
 const dtK=Math.min(.1,t-(KT.lt||t)); KT.lt=t;
 if(P.pk.v>0){ if(S.mode===8) ktTick(t,dtK); else kmTick(t,dtK); }
@@ -2528,7 +2549,7 @@ for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTUR
 function randToggle(){ RAND.on=!RAND.on; if(RAND.on) RAND.b0=null; flash(RAND.on?'zeichenketten am rand':'rand still'); }
 function randMirror(){ RAND.mirror=!RAND.mirror; flash(RAND.mirror?'gespiegelt über die mittelachse':'zwei ketten, ungespiegelt'); if(!RAND.on) randToggle(); }
 function randNext(){ RAND.L=(RAND.L+1)%RMETA.seq.length; RAND.R=(RAND.L+1+Math.floor(Math.random()*(RMETA.seq.length-1)))%RMETA.seq.length; flash('kette '+(RAND.L+1)+(RAND.mirror?'':' · '+(RAND.R+1))); }
-function randUniforms(){ const go=RAND.on&&RAND.tex; RAND.a+=((go?1:0)-RAND.a)*.06; if(RAND.a<.003) RAND.a=0;
+function randUniforms(){ const go=RAND.on&&RAND.tex; { const rd=Math.min(.1,Math.max(0,performance.now()/1000-(RAND.lt||0))); RAND.lt=performance.now()/1000; RAND.a+=((go?1:0)-RAND.a)*Math.min(1,rd*.3); } if(RAND.a<.003) RAND.a=0;
 gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D,RAND.tex||SNAP.tex); gl.uniform1i(PO.u.uRand,14);
 if(!RAND.a||!RAND.tex){ gl.uniform4f(PO.u.uRP,0,0,0,0); return; }
 const b=beatNow(); if(RAND.b0==null) RAND.b0=b; const st=Math.floor((b-RAND.b0)*RAND.fpb);
@@ -2551,7 +2572,7 @@ return ph.map(p=>p.map(c=>{ const w=[word(c)]; if((c==='N'||c==='V')&&Math.rando
 const TK={on:false,top:false,a:0,ta:0,items:[],q:[],lt:0,fb:null,st:null,inst:new Float32Array(8*400)};
 function tkW(id){ const o=RMETA.own[id], off=(RMETA.cw-o[2])/2; return [o[0]+off,o[1]+off]; }
 function tkFill(){ sentence().forEach((ph,pi)=>{ ph.forEach((wd,wi)=>{ wd.forEach((id,mi)=>TK.q.push({id,gap:mi?.06:wi?.32:pi?.75:0})); }); }); TK.q.push({gap:2.4}); }
-function tkTick(t,dt){ TK.a+=((TK.on?1:0)-TK.a)*Math.min(1,dt*2); TK.ta+=((TK.top?1:0)-TK.ta)*Math.min(1,dt*2);
+function tkTick(t,dt){ TK.a+=((TK.on?1:0)-TK.a)*Math.min(1,dt*.35); TK.ta+=((TK.top?1:0)-TK.ta)*Math.min(1,dt*.35);
 const bh=H*.085, h=bh*.74, y=H*.045+(bh-h)/2, sp=h*1.25*(bpm()/120);
 if(TK.a>.002){ let density=0,residue=0,n=0; for(const it of TK.items)if(it.x+it.w>=0&&it.x<W){const q=MIL.read(2,it.x+it.w*.5,it.y+it.h*.5);density+=q.d;residue+=q.r;n++;} TK.rate=imApproach(TK.rate??1,1-.42*density/Math.max(1,n)+.10*residue/Math.max(1,n),dt,4);TK.items.forEach(it=>it.x-=sp*.22*TK.rate*dt); TK.items=TK.items.filter(it=>it.x+it.w>-10);
 let right=TK.items.length?Math.max(...TK.items.map(it=>it.x+it.w)):-1e9;
@@ -2816,6 +2837,7 @@ if(e.code==='Space'&&e.shiftKey&&!e.altKey){ e.preventDefault(); if(!e.repeat) h
 if(e.altKey&&e.code==='Space'){ e.preventDefault(); const x=PTR.x>-1000?PTR.x:W/2, y=PTR.y>-1000?PTR.y:H/2; for(let i=0;i<7;i++){ const a=i/7*Math.PI*2, r=Math.min(W,H)*(.025+P.streuung.v*.12); trigger(S.chosen,1,x+Math.cos(a)*r,y+Math.sin(a)*r,.2+P.dauer.v*.5,.7+Math.random()*.8); } return; }
 const isRand=(e.key==='Dead'||e.key==='^'||e.key==='°'||e.key==='`'||e.key==='~'||((e.code==='Backquote'||e.code==='IntlBackslash')&&!['<','>','≤','≥'].includes(e.key)));   // the key left of 1
 const isTk=e.code==='Equal'&&(e.key==='Dead'||e.key==='´'||e.key==='`');                     // the key right of ß
+if(isTk||isRand) ORG.lock=now()+180;
 if(isTk){ e.preventDefault(); if(e.shiftKey){ TK.top=!TK.top; flash(TK.top?'syntax oben':'syntax still'); } else { TK.on=!TK.on; flash(TK.on?'nachrichtenspur':'spur still'); } return; }
 if(isRand){ e.preventDefault(); if(e.altKey&&e.shiftKey){ RAND.h=[.45,.62,.8][([.45,.62,.8].indexOf(RAND.h)+1)%3]; flash('rand '+Math.round(RAND.h*100)); } else if(e.altKey) randNext(); else if(e.shiftKey) randMirror(); else randToggle(); return; }
 if(e.altKey){ const d=e.code&&e.code.startsWith('Digit')?e.code.slice(5):null; if(d){ e.preventDefault(); e.shiftKey?sceneSave(d):sceneLoad(d); return; }
