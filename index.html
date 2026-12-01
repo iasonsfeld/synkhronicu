@@ -630,7 +630,7 @@ precision highp float; precision highp int;
 uniform sampler2D uAtlas, uPrev; uniform vec2 uAtlasSize, uRes; uniform int uCols, uN;
 uniform float uSoft, uGlow, uTL, uRsoft, uRmove, uLite;
 uniform vec4 uKB[16]; uniform vec4 uKBo[16];
-uniform sampler2D uImgA; uniform vec4 uWin[3]; uniform vec4 uWin2[3]; uniform vec2 uIA; uniform int uICols, uFrW; uniform float uWR, uWK, uPfw; uniform int uKgrid;
+uniform sampler2D uImgA; uniform vec4 uWin[6]; uniform vec4 uWin2[6]; uniform vec2 uIA; uniform int uICols, uFrW; uniform float uWR, uWK, uPfw; uniform int uKgrid;
 uniform vec4 uRest;
 uniform sampler2D uMilieu; uniform float uMilieuGain;
 uniform ivec3 uRank; uniform int uOrd; uniform float uLeb;
@@ -757,8 +757,8 @@ for(int c=0;c<3;c++){ float occ=0.; for(int e=0;e<3;e++) if(rk[e]<rk[c]) occ=max
 Wl=max(Wl,Lc[c]*(1.-occ*.96)); }
 }
 if(uZeile==1){ vec2 g=uBeamAxis/uRes; float d=abs(fract(dot(f,g)-uBeamY+.5)-.5)/max(length(g),1e-6); Wl*=1.-smoothstep(max(0.,uBeamW-4.),uBeamW+4.,d); }
-for(int i=0;i<3;i++){
-vec4 wv=uWin[i], w2=uWin2[i]; vec2 wc=wv.xy+wv.zw*.5, wd=f-wc; wd-=uRes*floor(wd/uRes+.5); float wa=w2.w, csw=cos(wa),snw=sin(wa); vec2 wq=mat2(csw,-snw,snw,csw)*wd/max(wv.zw,vec2(1.))+.5;
+for(int i=0;i<6;i++){
+vec4 wv=uWin[i], w2=uWin2[i]; vec2 wc=wv.xy+wv.zw*.5, wd=f-wc;   /* no wrap: frames of the film leave the picture and come in, they are not folded round it */ float wa=w2.w, csw=cos(wa),snw=sin(wa); vec2 wq=mat2(csw,-snw,snw,csw)*wd/max(wv.zw,vec2(1.))+.5;
 if(i==0&&uRest.w>.001&&w2.y<=.001){
 vec2 q0=wq; float ink0=0.;
 if(all(greaterThanEqual(q0,vec2(0.)))&&all(lessThanEqual(q0,vec2(1.)))){ int id0=int(w2.x); vec2 c0=vec2(float(id0%uICols),float(id0/uICols));
@@ -1645,26 +1645,49 @@ MED.a+=( (total?ma/total:0)-MED.a)*smooth; MED.d+=((total?md/total:0)-MED.d)*smo
 /* ---------- lichtfalten ---------- */
 /* ---------- fenster ---------- */
 const HOLD={down:false,on:false,t0:0,env:0,img:0,r:[0,0,1,1]};
-const WN={list:[],next:3,until:0,cur:null,rest:0}, wBuf=new Float32Array(12), wBuf2=new Float32Array(12);
+const WN={list:[],next:3,until:0,cur:null,rest:0}, wBuf=new Float32Array(24), wBuf2=new Float32Array(24);
 const imgTex=gl.createTexture(), imgEl=new Image();
 imgEl.onload=()=>{ gl.bindTexture(gl.TEXTURE_2D,imgTex); gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,gl.RED,gl.UNSIGNED_BYTE,imgEl); gl.generateMipmap(gl.TEXTURE_2D);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); };
 imgEl.src=IMG_SRC;
+/* ---------- subliminals as a film strip ----------
+the paintings no longer stand as single windows: a strip of frames is pulled through the picture.
+frames enter and leave at the edges; every frame that has gone out comes back at the other end with the next
+painting from a shuffled bag — no painting twice until all have been shown, never the same one side by side.
+how the strip is pulled is not its own: it is read from the rest of the picture —
+the fourses of the setting turn its direction and set its pull, dense places in the immanence field hold it back,
+the tempo carries it, and every rule revision of the operative core gives it a tug. inertia makes it a pull, not a slide. */
+const FILM={env:0,goal:0,x:0,v:0,dir:1,until:0,frames:[],bag:[],h:0,y:0,vert:false,rev:-1};
+function filmImg(prev){ if(!FILM.bag.length) FILM.bag=[...Array(IMETA.n).keys()].sort(()=>Math.random()-.5);
+let k=FILM.bag.findIndex(x=>x!==prev); if(k<0) k=0; return FILM.bag.splice(k,1)[0]; }
+function filmStart(t){
+const vert=H>W*1.15; FILM.vert=vert; const L=vert?H:W, S_=vert?W:H;
+FILM.h=S_*(.5+Math.random()*.28); const w=FILM.h*256/362, gap=w*.07, pitch=w+gap, n=Math.min(6,Math.ceil(L/pitch)+1);
+FILM.w=w; FILM.pitch=pitch; FILM.n=n; FILM.y=(S_-FILM.h)*(.15+Math.random()*.7);
+let prev=-1; FILM.frames=[...Array(n)].map(()=>{ const img=filmImg(prev); prev=img; return {img,seed:Math.floor(Math.random()*999)}; });
+FILM.x=Math.random()*pitch; FILM.v=0; FILM.goal=1; FILM.until=t+8+Math.pow(P.blitzdauer.v,1.2)*40; }
 function winTick(t,dt){
-WN.list=[];
-if(WN.cur&&t<WN.until){ const o=WN.cur; wBuf.set([o.x,o.y,o.w,o.h],0); const u=Math.max(0,Math.min(1,(t-o.start)/o.fade)), v=Math.max(0,Math.min(1,(WN.until-t)/o.fade)); wBuf2.set([o.img,u*u*(3-2*u)*v*v*(3-2*v),o.seed,o.a||0],0); WN.rest=Math.max(WN.rest,u*u*(3-2*u)*(1-v*v*(3-2*v))*.08); for(let i=4;i<12;i++){ wBuf[i]=0; wBuf2[i]=0; } return; }
-if(WN.cur){ wBuf.set([WN.cur.x,WN.cur.y,WN.cur.w,WN.cur.h],0); wBuf2.set([WN.cur.img,0,WN.cur.seed,WN.cur.a||0],0); } else { wBuf.fill(0); wBuf2.fill(0); }
-for(let i=4;i<12;i++){ wBuf[i]=0; wBuf2[i]=0; }
-WN.rest*=Math.exp(-dt/(1+Math.pow(P.nachrauschen.v,1.5)*8));
-if(HOLD.on||HOLD.env>.05){ WN.next=Math.max(WN.next,t+1); }
-if(t>=WN.next){
-const h=Math.min(W,H)*(.55+Math.random()*.85),w=h*256/362;
-const an=null;   /* the painting sometimes breaks out of the big sign */
-WN.cur={x:(an?an.x:Math.random()*W)-w*.5,y:(an?an.y:Math.random()*H)-h*.5,w,h,a:HET.angle(),img:Math.floor(Math.random()*IMETA.n),seed:Math.floor(Math.random()*999)};
-const dur=3+Math.pow(P.blitzdauer.v,1.5)*18; WN.cur.start=t; WN.cur.fade=Math.min(dur*.45,2+P.blitzdauer.v*4); WN.until=t+dur; WN.rest=0;
-WN.next=WN.until+Math.max(2,(1+Math.random()*2)*(.6+Math.pow(1-P.haeufigkeit.v,2)*14));
-}
+if(HOLD.on||HOLD.env>.05) WN.next=Math.max(WN.next,t+1);
+if(!FILM.goal&&FILM.env<.002&&t>=WN.next&&!(typeof SYNC!=='undefined'&&SYNC.quiet)) filmStart(t);
+if(FILM.goal&&t>FILM.until){ FILM.goal=0; WN.next=t+Math.max(4,(2+Math.random()*3)*(.6+Math.pow(1-P.haeufigkeit.v,2)*14)); }
+FILM.env+=(FILM.goal-FILM.env)*(1-Math.exp(-dt/2.2)); WN.rest=Math.max(WN.rest*Math.exp(-dt/(1+Math.pow(P.nachrauschen.v,1.5)*8)),FILM.goal?0:FILM.env*.1);
+wBuf.fill(0); wBuf2.fill(0); WN.cur=null;
+if(FILM.env<.002) return;
+const F=typeof SETZ!=='undefined'?SETZ.fo:null, dir=F?(F[0].d||1):1, pull=F?.35+F[3].v*.9:.6;
+const L=FILM.vert?H:W, cx=FILM.vert?W*.5:L*.5, cy=FILM.vert?L*.5:FILM.y+FILM.h*.5;
+const dens=typeof MIL!=='undefined'&&MIL.read?(MIL.read(0,FILM.vert?FILM.y+FILM.h*.5:cx,FILM.vert?cx:cy).d||0):0;
+const target=dir*FILM.pitch*.11*pull*(.4+P.tempo.v*1.2)*(CLK.speed||1)*(1-.6*Math.min(1,dens));
+if(typeof SV_MACHINE!=='undefined'){ const r=SV_MACHINE.snapshot().stats.ruleRevisions; if(FILM.rev>=0&&r>FILM.rev) FILM.v+=dir*FILM.pitch*.12; FILM.rev=r; }
+FILM.v+=(target-FILM.v)*(1-Math.exp(-dt/1.8)); FILM.x+=FILM.v*dt;
+const P_=FILM.pitch, n=FILM.n;
+while(FILM.x>=P_){ FILM.x-=P_; const last=FILM.frames.pop(); last.img=filmImg(FILM.frames[0].img); last.seed=Math.floor(Math.random()*999); FILM.frames.unshift(last); }
+while(FILM.x<0){ FILM.x+=P_; const first=FILM.frames.shift(); first.img=filmImg(FILM.frames[FILM.frames.length-1].img); first.seed=Math.floor(Math.random()*999); FILM.frames.push(first); }
+const a=FILM.env*FILM.env*(3-2*FILM.env);
+FILM.frames.forEach((fr,i)=>{ const s0=-P_+FILM.x+i*P_+(P_-FILM.w)/2;
+const r=FILM.vert?[FILM.y,s0,FILM.h,FILM.w]:[s0,FILM.y,FILM.w,FILM.h];
+wBuf.set(r,i*4); wBuf2.set([fr.img,a,fr.seed,0],i*4); });
+WN.cur=null; WN.film={x:FILM.vert?W*.5:W*.5,y:FILM.vert?H*.5:FILM.y+FILM.h*.5,r:FILM.h*.6,a};
 }
 /* ---------- fluss: kenograms flowing inside the crack bands ---------- */
 function streamNew(k){ const tri=new Uint8Array(3+Math.round(P.werte.v*5)); let m=0;
@@ -2059,7 +2082,7 @@ if(P.pz.v>0)for(const v of voices){const a=glyphPresence(v,t)*P.pz.v, r=base*Mat
 if(P.pk.v>0&&K.n>0&&K.cell){const stride=Math.max(1,Math.ceil(K.n/650));for(let i=0;i<K.n;i+=stride){const j=i*4;stamp(1,K.inst[j]+K.cell*.5,K.inst[j+1]+K.cell*.5,K.cell*.78,Math.min(.8,K.inst[j+3]*P.pk.v*.65*stride));}}
 if(TK.a>.002)for(const it of TK.items)if(it.x+it.w>=0&&it.x<W)stamp(2,it.x+it.w*.5,it.y+it.h*.5,Math.max(it.h,it.w)*.7,TK.a*.45);
 if(TK.ta>.002&&TK.st){const fade=TK.st.end<1e8?clamp((TK.st.end-t)/Math.max(1,120/bpm())):1;for(const z of TK.st.words)stamp(2,z.x+z.w*.5,z.y+z.h*.5,Math.max(z.h,z.w)*.7,TK.ta*fade*clamp((t-z.t0)/1.8)*.45);}
-if(P.pf.v>0&&WN.cur&&t<WN.until){const z=WN.cur, a=clamp((t-z.start)/z.fade)*clamp((WN.until-t)/z.fade);stamp(3,z.x+z.w*.5,z.y+z.h*.5,Math.min(m*.4,Math.max(z.w,z.h)*.42),a*P.pf.v*.55);}
+if(P.pf.v>0&&WN.film&&WN.film.a>.01){const z=WN.film;stamp(3,z.x,z.y,Math.min(m*.4,z.r),z.a*P.pf.v*.55);}
 if(P.pf.v>0&&HOLD.env>.002)stamp(3,HOLD.r[0]+HOLD.r[2]*.5,HOLD.r[1]+HOLD.r[3]*.5,m*.4,HOLD.env*.4);
 }
 function step(t){if(W<1||H<1)return;if(W!==w||H!==h)reset(W,H);const dt=last===null?0:clamp(t-last,0,.25);last=t;
