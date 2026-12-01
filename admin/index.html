@@ -109,7 +109,7 @@ kontexturen:{v:.5, label:'kontexturen', m:[8]},
 rauschen:{v:.06, label:'rauschen', m:[0,1,2,3,4,5,6,7,8]},
 einbettung:{v:.6, label:'einbettung', m:[0,1,2,3,4,5,6,7,8]},
 korn:{v:.4, label:'korn', m:[0,1,2,3,4,5,6,7,8]},
-rauschtempo:{v:1, label:'rauschtempo', m:[0,1,2,3,4,5,6,7,8]},
+rauschtempo:{v:.45, label:'rauschtempo', m:[0,1,2,3,4,5,6,7,8]},
 strenge:{v:.6, label:'strenge', m:[8]},
 baender:{v:.3, label:'bänder', m:[8]},
 abdruck:{v:.45, label:'abdruck', m:[8]},
@@ -264,8 +264,8 @@ S_BO.o-=beatNow()-Math.round(beatNow());
 flash(TAP.length<2?'tap':bpm()+' bpm'); }
 function setSpeed(x){ const v=now(); CLK.p0=performance.now()/1000; CLK.v0=v; CLK.speed=Math.max(.1,Math.min(8,x));
 if(typeof flash==='function') flash(bpm()+' bpm'); }
-const atkTime=()=>.02+Math.pow(P.anstieg.v,2)*8;
-const relTime=()=>.02+Math.pow(P.abklang.v,2)*12;
+const atkTime=()=>.5+Math.pow(P.anstieg.v,2)*8;
+const relTime=()=>1+Math.pow(P.abklang.v,2)*12;
 const stepInterval=()=>.5+Math.pow(1-P.tempo.v,2)*12;
 /* ---------- stimmen ---------- */
 const MAXV=80; let voices=[]; const GLYPH_MASS=new Float32Array(META.n); GLYPH_MASS.fill(.2);
@@ -500,7 +500,8 @@ if(ty==3)return noiseAt(q,t*9.,sd,true);
 if(ty==4)return smoothstep(.82,1.,noiseAt(q,t*.22,sd,true));
 if(ty==6){ int cls=clamp(int(id*255.+.5)-243,0,11);
 float sub=.5*float(1+cls%4), ep=floor(uBeat/sub+float(cls)*.37);
-return grainShape(hs(q,uint(ep)+uint(cls)*911u+0x6b1u)); }
+float ef=fract(uBeat/sub+float(cls)*.37); ef=ef*ef*(3.-2.*ef);
+return grainShape(mix(hs(q,uint(ep)+uint(cls)*911u+0x6b1u),hs(q,uint(ep)+1u+uint(cls)*911u+0x6b1u),ef)); }
 if(ty==7)return texelFetch(uImp,ivec2(f),0).b;
 return grainShape(noiseAt(q,t*.004,sd,false));
 }
@@ -513,7 +514,7 @@ if(uNaF>0.&&hs(q,0x2b7u)<uNaF)outType=min(uNa+1,6);
 nOut=uRausch>0.&&uArt!=2?nz(outType,f,0.)*uRausch:0.;
 aIn=cov;nIn=.5;
 if(cov<=.01||uRi<=0.||uArt==1||uNi==2){aIn=0.;return;}
-int ty=id>.95?6:uNi==0?int(fract(id*7.31)*6.):uNi==1?(uNa==5?0:5):0;
+int ty=id>.95?6:uNi==0?(int[4](1,3,4,5))[int(fract(id*7.31)*4.)]:uNi==1?(uNa==5?0:5):0;
 nIn=nz(ty,f,id); if(ty==2)nIn=1.-nIn;
 if(uNi==3)nIn=mix(nIn,1.,.35);
 }
@@ -533,22 +534,22 @@ float gF=0.;
 void flickInit(float id, float cov, float lite){
 if(uFlk<=0.){ gF=0.; return; }
 vec2 p=gl_FragCoord.xy; float t=uTo;
-float amb=(hs(uvec2(p),uint(uFrame)+313u)-.5)*.5;
+float ft=uTo*.7, fa=floor(ft), fr_=ft-fa; fr_=fr_*fr_*(3.-2.*fr_);
+float amb=(mix(hs(uvec2(p)/3u,uint(fa)+313u),hs(uvec2(p)/3u,uint(fa)+314u),fr_)-.5)*.5;
 float lamp=0.;
-if(cov>.01){ uint sid=uint(id*997.)+17u, fr=uint(uFrame);
-float a=hs(uvec2(sid,5u),fr/2u), b=hs(uvec2(sid,5u),fr/2u+1u);
-lamp=(mix(a,b,float(fr%2u)*.5)-.5)*2.; }
+if(cov>.01){ uint sid=uint(id*997.)+17u; float rt=.25+hs(uvec2(sid,9u),3u)*.5, ph=hs(uvec2(sid,7u),1u)*6.2832;
+lamp=sin(uTo*rt*6.2832*.35+ph)*.8; }
 float near=max(id<.95?cov:0.,lite*.8);
 float w=0.;
 for(int i=0;i<8;i++){ vec4 r=uRip[i]; if(r.w<=0.) continue;
 float d=length(p-r.xy)/(min(uRes2.x,uRes2.y)*.22);
 w+=exp(-d*d)*smoothstep(0.,.12,r.z)*exp(-r.z*.9)*r.w; }
-float kb=id>.95?cov*pow(.5+.5*cos(uBeat*6.2832),5.):0.;
+float kb=id>.95?cov*(.5+.5*cos(uBeat*1.5708)):0.;
 gF=uFlk*(amb*.03+lamp*near*.09+w*.08+kb*.12+uFlG*1.6);
 }
 float swGround(vec2 p){
 uvec2 q=uvec2(p);
-if(uNa==6){ float m=texelFetch(uImp,ivec2(p),0).b; return clamp(.5+(m-.45)*.9+(hs(q,uint(uFrame))-.5)*.18,0.,1.); }
+if(uNa==6){ float m=texelFetch(uImp,ivec2(p),0).b; return clamp(.5+(m-.45)*.9+(hs(q,7u)-.5)*.14,0.,1.); }
 if(uGM==1)return noiseAt(q,uNoiseTime*.8,17u,false);
 if(uGM==2)return hs(q,29u);
 if(uGM==3)return noiseAt(q,uNoiseTime*3.,43u,true);
@@ -1611,7 +1612,7 @@ o=vec4(0,0,clamp(v*(.85+.3*j)*round_,0.,1.),0); }`;
 function mdTick(t){
 if(S.na<5||!IMPF) return; const cp=Math.max(2,Math.round(Math.min(W,H)/220)); if(cp!==MD.cpx){ MD.cpx=cp; MD.key=''; }
 if(MD.key!==W+'x'+H) mdInit(); if(!MD.P) MD.P=prog(FS_MD);
-const ph=(S.noiseClock?S.noiseClock.phase:t)*22; let n=Math.floor(ph)-Math.floor(MD.ph||ph); MD.ph=ph; n=Math.max(0,Math.min(4,n));
+const ph=(S.noiseClock?S.noiseClock.phase:t)*14; let n=Math.floor(ph)-Math.floor(MD.ph||ph); MD.ph=ph; n=Math.max(0,Math.min(4,n));
 if(!(typeof SYNC!=='undefined'&&SYNC.quiet&&Math.random()<.5)) for(let i=0;i<n;i++) mdStep();
 MD.frac=ph%1;
 gl.bindFramebuffer(gl.FRAMEBUFFER,IMPF.fb); gl.viewport(0,0,W,H); gl.disable(gl.BLEND); gl.colorMask(false,false,true,false);
@@ -1645,14 +1646,13 @@ const at=atkTime(), rt=relTime();
 voices=voices.filter(v=>{ if(v.holdUntil&&v.tr==null&&t>=v.holdUntil) release(v); return !(v.tr!=null&&t-v.tr>(v.rt||rt)); });
 bufV.fill(0); bufW.fill(0);
 const dtm=Math.min(.1,Math.max(0,t-(MOV.lt||t))); MOV.lt=t;
-const lebE=(S.lebV??LEB[S.leb])*QM.l+EF.v[12]*1.8, mv=Math.min(2.2,lebE+LFO.depth*.6)*(1+.45*LFO.v.e), amp=Math.min(W,H)*.011*mv, sq=Math.sqrt(dtm);
+const lebE=(S.lebV??LEB[S.leb])*QM.l+EF.v[12]*1.8, mv=Math.min(2.2,lebE+LFO.depth*.6)*(1+.45*LFO.v.e), amp=Math.min(W,H)*.005*mv, sq=Math.sqrt(dtm);
 voices.forEach((v,i)=>{
 const o=v.ou||(v.ou={x:0,y:0,vx:0,vy:0,r:0,vr:0,s:0,vs:0,ph:Math.random()*6.283});
-if(dtm>0){ o.vx+=(-1.1*o.vx-1.3*o.x)*dtm+1.7*sq*gss(); o.vy+=(-1.1*o.vy-1.3*o.y)*dtm+1.7*sq*gss();
-o.vr+=(-1.4*o.vr-1.6*o.r)*dtm+1.2*sq*gss(); o.vs+=(-1.6*o.vs-1.2*o.s)*dtm+1.1*sq*gss();
-if(Math.random()<dtm*.07*Math.min(1.5,mv)){ const a=Math.random()*6.283, k=2+Math.random()*4; o.vx+=Math.cos(a)*k; o.vy+=Math.sin(a)*k; o.vr+=(Math.random()-.5)*3; }
+if(dtm>0){ o.vx+=(-.5*o.vx-.25*o.x)*dtm+.35*sq*gss(); o.vy+=(-.5*o.vy-.25*o.y)*dtm+.35*sq*gss();
+o.vr+=(-.6*o.vr-.3*o.r)*dtm+.25*sq*gss(); o.vs+=(-.6*o.vs-.3*o.s)*dtm+.25*sq*gss();
 o.x+=o.vx*dtm; o.y+=o.vy*dtm; o.r+=o.vr*dtm; o.s+=o.vs*dtm; }
-const ty=v.typed?.35:1, A=amp*ty, rr=Math.max(-.29,Math.min(.29,o.r*.11*Math.min(1.6,mv)*ty)), sF=Math.max(.65,Math.min(1.35,1+o.s*.035*Math.min(1.6,mv)*ty));
+const ty=v.typed?.35:1, A=amp*ty, rr=Math.max(-.29,Math.min(.29,o.r*.11*Math.min(1.6,mv)*ty)), sF=Math.max(.85,Math.min(1.15,1+o.s*.02*Math.min(1.6,mv)*ty));
 const L_=LFO.v.a*Math.cos(o.ph)+LFO.v.d*Math.sin(o.ph+1.1)+LFO.v.b*.5*Math.sin(o.ph*2.3), qT=((Math.round(L_*1.6)%4)+4)%4;
 const tgt=(qT+(v.lq||0))*Math.PI/2, cur=o.qa||0, dA=Math.atan2(Math.sin(tgt-cur),Math.cos(tgt-cur)); o.qa=cur+dA*Math.min(1,dtm*7);
 const ang=o.qa+rr, q=Math.round(ang/(Math.PI/2)), fr=Math.max(-.79,Math.min(.79,ang-q*Math.PI/2));
