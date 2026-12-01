@@ -74,24 +74,49 @@ klick auf einen reglernamen hält ihn im generativ-modus fest</div>
 </div>
 </div>
 <script>
-/* sv 0.10 — operative core. No DOM, WebGL, image identities or visual objective.
+/* sv 0.11 — raumzeitgenese. No DOM, WebGL, image identities or visual objective.
 Bounded experimental calculus, NOT a formal implementation of all PKL.
-A place has its own distinction domain, rule, metarule, row and local time.
+A place has its own mutable relation frame, rule, metarule and finite causal history.
 The same typed rule can be evaluated as an operator here and as an operand elsewhere. */
 const SV_OPERATIVE = (()=>{
 'use strict';
-const choices=[[1,3],[1,2,3],[0,1,3],[0,1,3],[0,1,2,3]], modes=['space','time'];
+const choices=[[1,3],[1,2,3],[0,1,3],[0,1,3],[0,1,2,3]];
+const LIMIT=Object.freeze({vertices:128,edges:128,depth:3,events:64});
+const mod=(x,n)=>((x%n)+n)%n;
+const port=(shift=0,path=[],edges=[])=>({shift,path,edges});
+const seedFrame=d=>d==='time'?[port(0,[0,0]),port(0,[0]),port()]:[port(-1),port(),port(1)];
+const validPath=p=>Array.isArray(p)&&p.length<=LIMIT.depth&&p.every(x=>x===0||x===1);
+const validPort=p=>!!p&&Number.isInteger(p.shift)&&Math.abs(p.shift)<LIMIT.vertices&&validPath(p.path)&&Array.isArray(p.edges)&&p.edges.length<=LIMIT.edges&&p.edges.every((e,i)=>Array.isArray(e)&&e.length===2&&e.every(x=>Number.isInteger(x)&&x>=0&&x<LIMIT.vertices)&&(i===0||p.edges[i-1][0]<e[0]));
+const validFrame=f=>Array.isArray(f)&&f.length===3&&f.every(validPort)&&new Set(f.map(p=>JSON.stringify([p.shift,p.path,p.edges]))).size>=2;
+const spatial=p=>p.shift!==0||p.edges.some(e=>e[0]!==e[1]);
+const family=f=>{const x=f.some(spatial),t=f.some(p=>p.path.length);return x?(t?'mixed':'space'):(t?'time':'local');};
+const frameOf=r=>r.frame||seedFrame(r.domain);
+const frameKey=r=>JSON.stringify(frameOf(r).map(p=>[p.shift,p.path,p.edges]));
+const classify=(r,d)=>d==null||r.domain===d||(r.domain==='mixed'&&(d==='space'||d==='time'));
+const address=(p,i,n)=>{const e=p.edges.find(e=>e[0]===i&&e[1]<n);return e?e[1]:mod(i+p.shift,n);};
+const samePath=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
 const copy=x=>JSON.parse(JSON.stringify(x));
 const pattern=(l,c,r)=>l===c?(c===r?0:1):l===r?2:c===r?3:4;
 const canonical=row=>{const m=new Map();return Array.from(row,x=>{if(x===255)return 255;if(!m.has(x))m.set(x,m.size);return m.get(x);});};
-const validRule=r=>r&&modes.includes(r.domain)&&Array.isArray(r.table)&&r.table.length===5&&r.table.every((v,i)=>choices[i].includes(v));
+const validRule=r=>!!r&&Array.isArray(r.table)&&r.table.length===5&&r.table.every((v,i)=>choices[i].includes(v))&&(r.frame===undefined?['space','time'].includes(r.domain):validFrame(r.frame)&&family(r.frame)===r.domain);
+const normalize=r=>validRule(r)?{domain:family(frameOf(r)),table:r.table.slice(),frame:copy(frameOf(r))}:null;
 const equal=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
-const key=r=>r.domain+':'+r.table.join('');
+const key=r=>frameKey(r)+':'+r.table.join('');
 function apply(program,operand){
 if(!validRule(operand)||!Array.isArray(program)||program.length>4)return null;
-const r=copy(operand);
+const r=normalize(operand);
 for(const op of program){
-if(!op||!Number.isInteger(op.slot)||op.slot<0||op.slot>4)return null;
+if(!op)return null;
+if(op.kind==='redirect'||op.kind==='retime'){
+if(!Number.isInteger(op.port)||op.port<0||op.port>2)return null;
+const p=r.frame[op.port];
+if(op.kind==='redirect'){
+if(!Number.isInteger(op.from)||op.from<0||op.from>=LIMIT.vertices||!(op.to===null||Number.isInteger(op.to)&&op.to>=0&&op.to<LIMIT.vertices))return null;
+p.edges=p.edges.filter(e=>e[0]!==op.from);if(op.to!==null)p.edges.push([op.from,op.to]);p.edges.sort((a,b)=>a[0]-b[0]);
+}else{if(!validPath(op.path))return null;p.path=op.path.slice();}
+continue;
+}
+if(!Number.isInteger(op.slot)||op.slot<0||op.slot>4)return null;
 const g=op.slot, c=choices[g];
 if(op.kind==='substitute'){if(!c.includes(op.value))return null;r.table[g]=op.value;}
 else if(op.kind==='differentiate')r.table[g]=3;
@@ -99,62 +124,132 @@ else if(op.kind==='integrate')r.table[g]=c.find(x=>x!==3);
 else if(op.kind==='rotate')r.table[g]=c[(c.indexOf(r.table[g])+1)%c.length];
 else return null;
 }
-return r;
+r.domain=family(r.frame);return validRule(r)?r:null;
 }
 function create({rng=Math.random,maxSites=9,minSites=3,rowLength=24,archive=[]}={}){
-const sites=new Map(),history=[],stats={steps:0,proposals:0,accepted:0,rejected:0,untranslatable:0,born:0,dissolved:0,meta:0,composed:0,inputs:0,recalls:0,ruleRevisions:0,domainRejections:0};
+const sites=new Map(),history=[],stats={steps:0,proposals:0,accepted:0,rejected:0,untranslatable:0,born:0,dissolved:0,meta:0,composed:0,inputs:0,recalls:0,ruleRevisions:0,domainRejections:0,spaceRevisions:0,timeRevisions:0,frameRevisions:0,retentions:0,unresolved:0,frameRefusals:0,frameRecalls:0,tableRevisions:0,causalLinks:0,evidenceCross:{spaceToSpace:0,spaceToTime:0,timeToSpace:0,timeToTime:0},cross:{spaceToSpace:0,spaceToTime:0,timeToSpace:0,timeToTime:0,mixedToSpace:0,mixedToTime:0,localToSpace:0,localToTime:0}};
+rowLength=Math.max(3,Math.min(LIMIT.vertices,Math.floor(rowLength)||24));
 let serial=0,uid=0,time=0,initial=[]; const rand=n=>Math.floor(rng()*n),pick=a=>a[rand(a.length)], cap=(v,l,h)=>Math.max(l,Math.min(h,v));
 const log=(s,kind,data={})=>{const e={seq:++serial,site:s.id,clock:s.clock,t:time,kind,...copy(data)};history.push(e);if(history.length>512)history.shift();return e;};
 const connect=(a,b)=>{if(a!==b){a.links.add(b.id);b.links.add(a.id);}};
 const emit=(s,event,target)=>{const a=target?[target]:[...s.links];for(const id of a){const q=sites.get(id);if(!q)continue;if(event.kind==='observation'){const i=q.inbox.findIndex(m=>m.kind==='observation'&&m.from===s.id);if(i>=0){q.inbox[i]={...copy(event),from:s.id,ready:q.inbox[i].ready};q.next=Math.min(q.next,Math.max(time+.55,q.inbox[i].ready));continue;}}if(q.inbox.length>=24){const i=q.inbox.findIndex(m=>m.kind==='observation');q.inbox.splice(i<0?0:i,1);}const ready=time+.18+rng()*.65;q.inbox.push({...copy(event),from:s.id,ready});q.next=Math.min(q.next,Math.max(time+.55,ready));}};
 function make(domain='space',rule=null,parent=null){
 const id='k'+(++uid),row=parent?parent.row.slice():Array.from({length:rowLength},()=>rand(4));
-const s={id,rule:rule&&validRule(rule)?copy(rule):{domain,table:choices.map(pick)},meta:[0,1,2,3,4],row,previous:row.slice(),older:row.slice(),clock:0,revision:0,links:new Set(),inbox:[],next:time+.3+rng()*1.7,pace:.9+rng()*2.2,history:[],seen:new Map(),conflicts:0,changed:time,born:time,offered:new Map(),lastEvent:null,lastTopology:time,lastMismatch:new Map(),lastPublish:-Infinity};
+const s={id,rule:normalize(rule)||normalize({domain:['space','time'].includes(domain)?domain:'space',table:choices.map(pick)}),meta:[0,1,2,3,4],row,previous:row.slice(),older:row.slice(),clock:0,revision:0,links:new Set(),inbox:[],next:time+.3+rng()*1.7,pace:.9+rng()*2.2,history:[],seen:new Map(),conflicts:0,changed:time,born:time,offered:new Map(),lastEvent:null,lastTopology:time,lastMismatch:new Map(),lastPublish:-Infinity};
+s.events=parent?new Map([...parent.events].map(([id,e])=>[id,copy(e)])):new Map();
+s.head=parent?parent.head+1:0;
+s.events.set(s.head,{id:s.head,clock:0,row:s.row.slice(),parents:parent?[parent.head]:[],reads:[],cause:parent?{site:parent.id,event:parent.head}:null});
+while(s.events.size>LIMIT.events)s.events.delete(s.events.keys().next().value);
 sites.set(id,s);if(parent)connect(s,parent);stats.born++;log(s,'genesis',{rule:s.rule,parent:parent?.id??null});return s;
 }
-for(let i=0;i<minSites;i++){const domain=i%2?'time':'space',saved=archive.filter(e=>validRule(e.after)&&validRule(e.before)&&e.after.domain===domain).slice(-16);const s=make(domain,saved.length?saved[saved.length-1].after:null);s.history=saved.map(e=>({kind:'archived-rule',before:copy(e.before),after:copy(e.after)}));initial.push(s);}
+for(let i=0;i<minSites;i++){const domain=i%2?'time':'space',saved=archive.filter(e=>validRule(e.after)&&validRule(e.before)&&classify(normalize(e.after),domain)).slice(-16);const s=make(domain,saved.length?saved[saved.length-1].after:null);s.history=saved.map(e=>({kind:'archived-rule',before:copy(e.before),after:copy(e.after)}));initial.push(s);}
 for(let i=0;i<initial.length;i++)connect(initial[i],initial[(i+1)%initial.length]);
-const triple=(s,i)=>s.rule.domain==='space'?[s.row[(i+s.row.length-1)%s.row.length],s.row[i],s.row[(i+1)%s.row.length]]:[s.older[i],s.previous[i],s.row[i]];
+function resolve(s,path){let e=s.events.get(s.head);for(const branch of path){if(!e||e.parents[branch]===undefined)return null;e=s.events.get(e.parents[branch]);}return e||null;}
+function sources(s,frame=frameOf(s.rule)){return frame.map(p=>resolve(s,p.path));}
+function available(s){const out=[[]];function walk(path){if(path.length>=LIMIT.depth)return;for(const b of [0,1]){const next=[...path,b];if(resolve(s,next)){out.push(next);walk(next);}}}walk([]);return out;}
+function commit(s,cause,obs){
+const parents=[s.head],sig=canonical(s.row).join(',');
+const retained=[...s.events.values()].reverse().find(e=>e.id!==s.head&&canonical(e.row).join(',')===sig);
+const reads=(obs.unresolved===s.row.length?[]:obs.reads).filter(id=>s.events.has(id));
+const temporal=reads.filter(id=>id!==s.head);
+const preferred=obs.focus?.read,secondary=temporal.includes(preferred)?preferred:retained?.id??temporal[0];
+if(secondary!==undefined&&secondary!==s.head){parents.push(secondary);if(temporal.includes(secondary))stats.causalLinks++;if(retained&&secondary===retained.id)stats.retentions++;}
+const id=++s.head;s.events.set(id,{id,clock:s.clock,row:s.row.slice(),parents,reads,cause:cause||null});
+while(s.events.size>LIMIT.events)s.events.delete(s.events.keys().next().value);
+return parents;
+}
 const value=(ch,a,b,c)=>{if(ch<3)return [a,b,c][ch];let v=0;while(v===a||v===b||v===c)v++;return v;};
-function observe(s){const hist=[0,0,0,0,0],out=s.row.map((_,i)=>{const a=triple(s,i),g=pattern(...a);hist[g]++;return value(s.rule.table[g],...a);});
-let joins=0,splits=0,focus=null;for(let i=0;i<out.length;i++){const j=(i+1)%out.length,b=s.row[i]===s.row[j],a=out[i]===out[j];if(a!==b){if(a)joins++;else splits++;if(rng()<1/(joins+splits))focus={slot:pattern(...triple(s,i)),join:a};}}
+function observe(s){
+const hist=[0,0,0,0,0],f=frameOf(s.rule),src=sources(s,f),n=s.row.length,patterns=[];
+let unresolved=0;
+const out=s.row.map((old,i)=>{const a=f.map((p,j)=>src[j]?.row[address(p,i,n)]);if(a.some(v=>v===undefined)){patterns[i]=null;unresolved++;return old;}const g=pattern(...a);patterns[i]=g;hist[g]++;return value(s.rule.table[g],...a);});
+let joins=0,splits=0,focus=null;
+for(let i=0;i<n;i++)for(let q=0;q<3;q++){
+const p=f[q],e=src[q],j=address(p,i,n);if(!e||patterns[i]===null||(!p.path.length&&i===j))continue;
+const before=s.row[i]===e.row[j],after=out[i]===(p.path.length?e.row[j]:out[j]);if(before===after)continue;
+if(after)joins++;else splits++;if(rng()<1/(joins+splits))focus={slot:patterns[i],join:after,port:q,from:i,to:j,axis:p.path.length?'time':'space',read:e.id};
+}
 const sig=canonical(out).join(','),repeated=s.seen.has(sig);s.seen.set(sig,s.clock);if(s.seen.size>48)s.seen.delete(s.seen.keys().next().value);
-s.older=s.previous;s.previous=s.row;s.row=out;return {hist,joins,splits,focus,repeated,signature:sig};
+s.older=s.previous;s.previous=s.row;s.row=out;stats.unresolved+=unresolved;return {hist,joins,splits,focus,repeated,signature:sig,unresolved,reads:unresolved===n?[]:[...new Set(src.filter(Boolean).map(e=>e.id))]};
 }
 function remember(s,e){s.history.push(copy(e));if(s.history.length>32)s.history.shift();}
-function alter(s,r,kind,extra={}){if(!validRule(r)||key(r)===key(s.rule))return false;const before=copy(s.rule);s.rule=copy(r);s.revision++;stats.ruleRevisions++;s.changed=time;const e=log(s,kind,{before,after:s.rule,...extra});remember(s,e);return true;}
+function alter(s,r,kind,extra={}){if(!validRule(r)||key(r)===key(s.rule))return false;
+const before=copy(s.rule),next=normalize(r),a=frameOf(before),b=next.frame;
+const space=a.some((p,i)=>p.shift!==b[i].shift||JSON.stringify(p.edges)!==JSON.stringify(b[i].edges)), temporal=a.some((p,i)=>!samePath(p.path,b[i].path));
+s.rule=next;s.revision++;stats.ruleRevisions++;s.changed=time;if(!equal(before.table,next.table))stats.tableRevisions++;
+if(space||temporal){stats.frameRevisions++;if(extra.program?.some(op=>op.memory))stats.frameRecalls++;if(space)stats.spaceRevisions++;if(temporal)stats.timeRevisions++;
+const source=extra.sourceDomain,ea=extra.sourceAxis;for(const [yes,axis] of [[space,'Space'],[temporal,'Time']])if(yes){if(source&&Object.hasOwn(stats.cross,source+'To'+axis))stats.cross[source+'To'+axis]++;if(ea&&Object.hasOwn(stats.evidenceCross,ea+'To'+axis))stats.evidenceCross[ea+'To'+axis]++;}}
+const e=log(s,kind,{before,after:s.rule,spaceChanged:space,timeChanged:temporal,...extra});remember(s,e);return true;}
+function frameProgram(s,m,obs){
+const f=frameOf(m.rule),focus=obs.focus,n=s.row.length;
+if(!focus&&!obs.repeated)return null;
+const i=focus?.from??s.row.findIndex((v,j)=>j>0&&v===s.row[0]);if(i<0)return null;
+const join=focus?.join??true, axis=focus?.axis||(s.rule.domain==='time'?'time':'space');
+const g=focus?.slot??0, cross=(s.meta[g]%2===0), targetAxis=cross?(axis==='space'?'time':'space'):axis;
+const slots=[0,2,1],pidx=focus?.port??slots[s.clock%3];
+const order=[pidx,...slots.filter(x=>x!==pidx)];
+if(s.meta[g]===4&&obs.repeated){
+const memory=s.history.filter(e=>validRule(e.before)).slice().reverse();
+const paths=Array.isArray(m.obs?.available)?m.obs.available.filter(validPath):[[]];
+for(const e of memory){const old=frameOf(e.before);for(const port of order){let op=null;
+if(targetAxis==='time'){const path=old[port].path;if(!samePath(path,f[port].path)&&paths.some(p=>samePath(p,path)))op={kind:'retime',port,path:path.slice()};}
+else{const to=address(old[port],i,n);if(to!==i&&to!==address(f[port],i,n)&&(s.row[i]===s.row[to])===join)op={kind:'redirect',port,from:i,to:to===mod(i+f[port].shift,n)?null:to};}
+if(op&&apply([op],m.rule)){op.memory={site:s.id,seq:e.seq??null,frame:frameKey(e.before)};stats.recalls++;return [op];}
+}}
+}
+if(targetAxis==='space'){
+const candidates=s.row.map((v,j)=>j).filter(j=>j!==i&&(s.row[j]===s.row[i])===join);
+if(!candidates.length)return null;
+const to=candidates.includes(focus?.to)?focus.to:candidates[0];
+for(const port of order){if(address(f[port],i,n)===to)continue;const op={kind:'redirect',port,from:i,to:to===mod(i+f[port].shift,n)?null:to};if(apply([op],m.rule))return [op];}
+}else{
+const paths=Array.isArray(m.obs?.available)?m.obs.available.filter(validPath):[[]];
+for(const port of order){const old=f[port].path,opts=paths.filter(p=>!samePath(p,old));
+opts.sort((a,b)=>join?(a.length-b.length):(b.length-a.length||Number(b.includes(1))-Number(a.includes(1))));
+for(const path of opts){const op={kind:'retime',port,path:path.slice()};if(apply([op],m.rule))return [op];}}
+}
+return null;
+}
 function propose(s,m,obs){
 if(!validRule(m.rule))return;
-if(m.rule.domain!==s.rule.domain){stats.untranslatable++;s.conflicts++;const mismatch=m.from+':'+m.rule.domain+':'+s.rule.domain;if(!s.lastMismatch.has(mismatch)||time-s.lastMismatch.get(mismatch)>30){log(s,'non-translation',{from:m.from,domain:m.rule.domain,local:s.rule.domain});s.lastMismatch.set(mismatch,time);if(s.lastMismatch.size>24)s.lastMismatch.delete(s.lastMismatch.keys().next().value);}
-if(s.conflicts>=3&&sites.size<maxSites&&time-s.lastTopology>50){const b=make(m.rule.domain,m.rule,s);const other=sites.get(m.from);if(other)connect(b,other);s.conflicts=0;s.lastTopology=time;log(s,'distribution',{newSite:b.id,from:m.from});}
-return;
-}
-const g=obs.focus?.slot??rand(5),h=(g+1+rand(4))%5;
-const n=s.meta[g],type=n===0?'integrate':n===1?'differentiate':n===2?'rotate':'substitute';
-const program=[{kind:type,slot:g,value:s.rule.table[g]}];
+const g=obs.focus?.slot??rand(5),h=(g+1+rand(4))%5,n=s.meta[g];
+const compatible=frameKey(m.rule)===frameKey(s.rule);
+let program=null;
+if(!compatible||obs.repeated||n===2)program=frameProgram(s,m,obs);
+if(!program&&!compatible){stats.untranslatable++;s.conflicts++;const mismatch=m.from+':'+frameKey(m.rule)+':'+frameKey(s.rule);
+if(!s.lastMismatch.has(mismatch)||time-s.lastMismatch.get(mismatch)>30){log(s,'non-translation',{from:m.from,offered:copy(frameOf(m.rule)),local:copy(frameOf(s.rule))});s.lastMismatch.set(mismatch,time);if(s.lastMismatch.size>24)s.lastMismatch.delete(s.lastMismatch.keys().next().value);}
+return;}
+if(!program){const type=n===0?'integrate':n===1?'differentiate':n===2?'rotate':'substitute';program=[{kind:type,slot:g,value:s.rule.table[g]}];
 if(obs.repeated||obs.focus)program.push({kind:'substitute',slot:h,value:s.rule.table[h]});
-if(n===4){const old=s.history.filter(e=>validRule(e.before)&&e.before.domain===m.rule.domain);if(old.length){program.push({kind:'substitute',slot:g,value:pick(old).before.table[g]});stats.recalls++;}}
+if(n===4){const old=s.history.filter(e=>validRule(e.before)&&frameKey(e.before)===frameKey(m.rule));if(old.length){program.push({kind:'substitute',slot:g,value:pick(old).before.table[g]});stats.recalls++;}}}
+if(program.some(op=>op.kind==='redirect'||op.kind==='retime')){
+const common=[0,1,2,3,4].filter(i=>obs.hist[i]>0&&(m.obs?.hist?.[i]||0)>0);
+const slot=common.includes(g)?g:common[0];
+if(slot!==undefined){const c=choices[slot],old=m.rule.table[slot];
+let value=s.rule.table[slot];if(value===old&&obs.focus){value=obs.focus.join?c.find(x=>x!==3):3;}
+if(value!==old&&c.includes(value))program.push({kind:'substitute',slot,value});}
+}
 const candidate=apply(program,m.rule);if(!candidate||key(candidate)===key(m.rule))return;
 stats.proposals++;if(program.length>1)stats.composed++;
-const e=log(s,'rule-as-operand',{from:m.from,operand:m.rule,program,result:candidate});remember(s,e);
-emit(s,{kind:'proposal',candidate,base:key(m.rule),sourceRevision:m.revision,program,origin:e.seq},m.from);
+const e=log(s,'rule-as-operand',{from:m.from,operand:m.rule,program,result:candidate,sourceDomain:s.rule.domain,sourceAxis:obs.focus?.axis??null});remember(s,e);
+emit(s,{kind:'proposal',candidate,base:key(m.rule),sourceRevision:m.revision,program,origin:e.seq,sourceDomain:s.rule.domain,sourceAxis:obs.focus?.axis??null,sourceEvent:s.head},m.from);
 }
 function receive(s,m,obs){
 if(m.kind==='observation'){propose(s,m,obs);return;}
 if(m.kind==='input'){
-if(m.rule){if(validRule(m.rule)&&m.rule.domain===s.rule.domain&&s.meta[obs.focus?.slot??0]!==4&&alter(s,m.rule,'input-adopted'))stats.accepted++;else{stats.rejected++;log(s,'input-refused',{reason:'local-domain-or-policy'});}}
+if(m.rule){if(validRule(m.rule)&&classify(s.rule,m.rule.domain)&&s.meta[obs.focus?.slot??0]!==4&&alter(s,{...s.rule,table:m.rule.table.slice()},'input-adopted'))stats.accepted++;else{stats.rejected++;log(s,'input-refused',{reason:'local-domain-or-policy'});}}
 else if(m.row?.length){const v=canonical(m.row);if(s.meta[obs.focus?.slot??0]===4){stats.rejected++;log(s,'input-refused',{reason:'local-policy'});}else{const i=rand(s.row.length);const before=s.row.slice();for(let j=0;j<Math.min(v.length,s.row.length);j++)if(v[j]!==255)s.row[(i+j)%s.row.length]=v[j]%8;log(s,'input-mediated',{before:canonical(before),after:canonical(s.row)});stats.accepted++;}}
 return;
 }
 if(m.kind!=='proposal'||!validRule(m.candidate))return;
 if(m.base!==key(s.rule)||m.sourceRevision!==s.revision){log(s,'proposal-expired',{from:m.from});return;}
-const g=obs.focus?.slot??rand(5), policy=s.meta[g];
-if(m.candidate.domain===s.rule.domain&&policy!==4&&alter(s,m.candidate,'rule-revision',{from:m.from,origin:m.origin,program:m.program})){stats.accepted++;s.conflicts=Math.max(0,s.conflicts-1);
-if(m.program?.length&&obs.repeated){const slot=m.program[0].slot,before=s.meta.slice(),choice=m.candidate.table[slot];s.meta[slot]=(s.meta[slot]+1+choice)%5;stats.meta++;remember(s,log(s,'metarule-revision',{from:m.from,before,after:s.meta,operandType:'metarule'}));}
-}else{stats.rejected++;s.conflicts++;log(s,'rejection',{from:m.from,candidate:m.candidate});
-if(s.conflicts>=3&&time-s.changed>12&&time-s.lastTopology>50){stats.domainRejections++;const domain=s.rule.domain==='space'?'time':'space',candidate={domain,table:s.rule.table.slice()};
-if(sites.size<maxSites){const b=make(domain,candidate,s);const other=sites.get(m.from);if(other)connect(b,other);log(s,'domain-refused',{from:m.from,newSite:b.id,old:s.rule.domain,next:domain});}
-else alter(s,candidate,'domain-refused',{from:m.from,old:s.rule.domain,next:domain});s.conflicts=0;s.lastTopology=time;}
+const g=obs.focus?.slot??rand(5),policy=s.meta[g],changedFrame=frameKey(m.candidate)!==frameKey(s.rule);
+const replay=apply(m.program,s.rule),verified=replay&&key(replay)===key(m.candidate);
+const resolved=(!changedFrame||sources(s,frameOf(m.candidate)).every(Boolean));
+if(verified&&resolved&&policy!==4&&alter(s,m.candidate,'rule-revision',{from:m.from,origin:m.origin,program:m.program,sourceDomain:m.sourceDomain,sourceAxis:m.sourceAxis})){stats.accepted++;s.conflicts=Math.max(0,s.conflicts-1);
+if(m.program?.length&&obs.repeated){const slot=m.program[0].slot??g,before=s.meta.slice(),choice=m.candidate.table[slot];s.meta[slot]=(s.meta[slot]+1+choice)%5;stats.meta++;remember(s,log(s,'metarule-revision',{from:m.from,before,after:s.meta,operandType:'metarule'}));}
+}else{stats.rejected++;s.conflicts++;if(changedFrame)stats.frameRefusals++;log(s,'rejection',{from:m.from,candidate:m.candidate,reason:!verified?'invalid-program':!resolved?'unavailable-predecessor':'local-policy'});
+if(verified&&resolved&&changedFrame&&s.conflicts>=3&&time-s.lastTopology>50&&sites.size<maxSites){const b=make(m.candidate.domain,m.candidate,s);const other=sites.get(m.from);if(other)connect(b,other);stats.domainRejections++;log(s,'distribution-after-refusal',{from:m.from,newSite:b.id,local:s.rule,distributed:b.rule});s.conflicts=0;s.lastTopology=time;}
 }
 }
 function dissolve(s){if(sites.size<=minSites||time-s.born<100||time-s.changed<30||time-s.lastTopology<80)return;
@@ -166,8 +261,9 @@ for(const e of s.history.slice(-8))remember(neighbor,e);remember(neighbor,log(ne
 }
 function advance(dt){if(!Number.isFinite(dt)||dt<0)return;time+=Math.min(dt,1);const ready=[...sites.values()].filter(s=>time>=s.next);if(ready.length>1){const n=rand(ready.length);ready.push(...ready.splice(0,n));}
 for(const s of ready){if(!sites.has(s.id))continue;s.clock++;stats.steps++;const obs=observe(s);s.lastEvent={clock:s.clock,...obs};
-let idx=s.inbox.findIndex(m=>m.ready<=time&&m.kind!=='observation');if(idx<0)idx=s.inbox.findIndex(m=>m.ready<=time);if(idx>=0)receive(s,s.inbox.splice(idx,1)[0],obs);
-if((obs.focus||s.clock%4===0||s.clock===1)&&time-s.lastPublish>=3){s.lastPublish=time;emit(s,{kind:'observation',rule:s.rule,revision:s.revision,obs});}
+let idx=s.inbox.findIndex(m=>m.ready<=time&&m.kind!=='observation');if(idx<0)idx=s.inbox.findIndex(m=>m.ready<=time);const msg=idx>=0?s.inbox.splice(idx,1)[0]:null;if(msg)receive(s,msg,obs);
+const parents=commit(s,msg?{from:msg.from,kind:msg.kind,origin:msg.origin??null,sourceEvent:msg.sourceEvent??null}:null,obs);obs.available=available(s);obs.parents=parents;obs.event=s.head;s.lastEvent={clock:s.clock,...obs};
+if((obs.focus||s.clock%4===0||s.clock===1)&&time-s.lastPublish>=3){s.lastPublish=time;emit(s,{kind:'observation',rule:s.rule,revision:s.revision,obs,sourceEvent:s.head});}
 s.next=time+s.pace*(.65+rng()*.7)*(obs.repeated?1.18:1);if(s.inbox.some(m=>m.ready<=time))s.next=Math.min(s.next,time+.6+rng()*.6);
 dissolve(s);
 }
@@ -175,12 +271,12 @@ dissolve(s);
 function offer(rowOrRule){const all=[...sites.values()];if(!all.length)return;const s=pick(all),m={kind:'input',ready:time+.2,from:'human'};if(validRule(rowOrRule))m.rule=copy(rowOrRule);else if(Array.isArray(rowOrRule)&&rowOrRule.length)m.row=canonical(rowOrRule.slice(0,128));else return;
 if(s.inbox.length>=24)s.inbox.shift();s.inbox.push(m);stats.inputs++;log(s,'input-offered',{input:m.rule||m.row});}
 function local(index=0){const a=[...sites.values()];return a[((index%a.length)+a.length)%a.length];}
-function snapshot(){return {time,stats:{...stats},sites:[...sites.values()].map(s=>({id:s.id,clock:s.clock,revision:s.revision,rule:copy(s.rule),meta:s.meta.slice(),row:canonical(s.row),links:[...s.links],queued:s.inbox.length,lastEvent:copy(s.lastEvent),memory:s.history.length})),history:copy(history)};}
-function projection(index=0,domain='space'){const a=[...sites.values()].filter(s=>domain===null||s.rule.domain===domain);if(!a.length)return null;const s=a[((index%a.length)+a.length)%a.length];return {id:s.id,clock:s.clock,revision:s.revision,rule:copy(s.rule),row:canonical(s.row),obs:copy(s.lastEvent)};}
+function snapshot(){return {time,stats:{...stats},sites:[...sites.values()].map(s=>({id:s.id,clock:s.clock,revision:s.revision,rule:copy(s.rule),meta:s.meta.slice(),row:canonical(s.row),links:[...s.links],queued:s.inbox.length,lastEvent:copy(s.lastEvent),memory:s.history.length,head:s.head,events:[...s.events.values()].map(e=>({id:e.id,clock:e.clock,parents:e.parents.slice(),reads:e.reads.slice(),cause:copy(e.cause),row:canonical(e.row),values:e.row.slice()})),available:available(s)})),history:copy(history)};}
+function projection(index=0,domain='space'){const a=[...sites.values()].filter(s=>classify(s.rule,domain));if(!a.length)return null;const s=a[((index%a.length)+a.length)%a.length];return {id:s.id,clock:s.clock,revision:s.revision,rule:copy(s.rule),row:canonical(s.row),obs:copy(s.lastEvent)};}
 function ruleArchive(){return [...sites.values()].flatMap(s=>s.history).filter(e=>validRule(e.before)&&validRule(e.after)).sort((a,b)=>(a.seq??-1)-(b.seq??-1)).slice(-64).map(e=>({before:copy(e.before),after:copy(e.after)}));}
 return {advance,offer,snapshot,projection,ruleArchive};
 }
-return Object.freeze({create,apply,validRule,canonical});
+return Object.freeze({create,apply,validRule,canonical,normalize,frameKey});
 })();
 const svOpKey='sv.operativitaet.v1.'+location.pathname+':'+(new URLSearchParams(location.search).get('screen')||'default');
 let svOpArchive=[];try{const a=JSON.parse(localStorage.getItem(svOpKey)||'[]');if(Array.isArray(a))svOpArchive=a.slice(-64).filter(e=>e&&SV_OPERATIVE.validRule(e.before)&&SV_OPERATIVE.validRule(e.after));}catch(_){}
