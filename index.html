@@ -630,7 +630,7 @@ precision highp float; precision highp int;
 uniform sampler2D uAtlas, uPrev; uniform vec2 uAtlasSize, uRes; uniform int uCols, uN;
 uniform float uSoft, uGlow, uTL, uRsoft, uRmove, uLite;
 uniform vec4 uKB[16]; uniform vec4 uKBo[16];
-uniform sampler2D uImgA; uniform vec4 uWin[6]; uniform vec4 uWin2[6]; uniform vec2 uIA; uniform int uICols, uFrW; uniform float uWR, uWK, uPfw; uniform int uKgrid;
+uniform sampler2D uImgA; uniform vec4 uWin[16]; uniform vec4 uWin2[16]; uniform vec2 uIA; uniform int uICols, uFrW; uniform float uWR, uWK, uPfw; uniform int uKgrid;
 uniform vec4 uRest;
 uniform sampler2D uMilieu; uniform float uMilieuGain;
 uniform ivec3 uRank; uniform int uOrd; uniform float uLeb;
@@ -757,7 +757,7 @@ for(int c=0;c<3;c++){ float occ=0.; for(int e=0;e<3;e++) if(rk[e]<rk[c]) occ=max
 Wl=max(Wl,Lc[c]*(1.-occ*.96)); }
 }
 if(uZeile==1){ vec2 g=uBeamAxis/uRes; float d=abs(fract(dot(f,g)-uBeamY+.5)-.5)/max(length(g),1e-6); Wl*=1.-smoothstep(max(0.,uBeamW-4.),uBeamW+4.,d); }
-for(int i=0;i<6;i++){
+for(int i=0;i<16;i++){
 vec4 wv=uWin[i], w2=uWin2[i]; vec2 wc=wv.xy+wv.zw*.5, wd=f-wc;   /* no wrap: frames of the film leave the picture and come in, they are not folded round it */ float wa=w2.w, csw=cos(wa),snw=sin(wa); vec2 wq=mat2(csw,-snw,snw,csw)*wd/max(wv.zw,vec2(1.))+.5;
 if(i==0&&uRest.w>.001&&w2.y<=.001){
 vec2 q0=wq; float ink0=0.;
@@ -1645,49 +1645,76 @@ MED.a+=( (total?ma/total:0)-MED.a)*smooth; MED.d+=((total?md/total:0)-MED.d)*smo
 /* ---------- lichtfalten ---------- */
 /* ---------- fenster ---------- */
 const HOLD={down:false,on:false,t0:0,env:0,img:0,r:[0,0,1,1]};
-const WN={list:[],next:3,until:0,cur:null,rest:0}, wBuf=new Float32Array(24), wBuf2=new Float32Array(24);
+const WN={list:[],next:3,until:0,cur:null,rest:0}, wBuf=new Float32Array(64), wBuf2=new Float32Array(64);
 const imgTex=gl.createTexture(), imgEl=new Image();
 imgEl.onload=()=>{ gl.bindTexture(gl.TEXTURE_2D,imgTex); gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,gl.RED,gl.UNSIGNED_BYTE,imgEl); gl.generateMipmap(gl.TEXTURE_2D);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
 gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); };
 imgEl.src=IMG_SRC;
-/* ---------- subliminals as a film strip ----------
-the paintings no longer stand as single windows: a strip of frames is pulled through the picture.
-frames enter and leave at the edges; every frame that has gone out comes back at the other end with the next
-painting from a shuffled bag — no painting twice until all have been shown, never the same one side by side.
-how the strip is pulled is not its own: it is read from the rest of the picture —
-the fourses of the setting turn its direction and set its pull, dense places in the immanence field hold it back,
-the tempo carries it, and every rule revision of the operative core gives it a tug. inertia makes it a pull, not a slide. */
-const FILM={env:0,goal:0,x:0,v:0,dir:1,until:0,frames:[],bag:[],h:0,y:0,vert:false,rev:-1};
+/* ---------- subliminals: film strips, horizontal and vertical, pulled by the field ----------
+the paintings run as strips through the whole picture — one horizontal, one vertical; both may run at once and cross.
+how they move is not their own. it is read from the field (umsetzung: what the field does becomes movement):
+· every operation that carries a mark along a row pulls the horizontal strip lying on that row, every one along a column
+pulls the vertical strip on that column — form pulls both ways, code pulls along its rows.
+· the strips drift to the rows and columns where most is happening; over time they cross the whole screen.
+· no operation, no pull: the strip stands. when its line has been still for a while, it fades.
+· a rejection on its line cuts it: it jolts back, and the frame at that place changes at once.
+· a re-reading of the past rewinds it.
+· an organisation sends its painting into the strip nearest to it — the same organisation (up to renaming) always has the same painting.
+· a new locus starts the strip of the other direction where it was founded.
+frames that leave come back at the other end with the next painting from a shuffled bag: no painting twice, none side by side.
+without the field the strips are pulled by the fourses of the setting. */
+const FILM={S:[null,null],bag:[],next:[0,5]};
 function filmImg(prev){ if(!FILM.bag.length) FILM.bag=[...Array(IMETA.n).keys()].sort(()=>Math.random()-.5);
 let k=FILM.bag.findIndex(x=>x!==prev); if(k<0) k=0; return FILM.bag.splice(k,1)[0]; }
-function filmStart(t){
-const vert=H>W*1.15; FILM.vert=vert; const L=vert?H:W, S_=vert?W:H;
-FILM.h=S_*(.5+Math.random()*.28); const w=FILM.h*256/362, gap=w*.07, pitch=w+gap, n=Math.min(6,Math.ceil(L/pitch)+1);
-FILM.w=w; FILM.pitch=pitch; FILM.n=n; FILM.y=(S_-FILM.h)*(.15+Math.random()*.7);
-let prev=-1; FILM.frames=[...Array(n)].map(()=>{ const img=filmImg(prev); prev=img; return {img,seed:Math.floor(Math.random()*999)}; });
-FILM.x=Math.random()*pitch; FILM.v=0; FILM.goal=1; FILM.until=t+8+Math.pow(P.blitzdauer.v,1.2)*40; }
+function filmMake(ax,t,at){ const S_=Math.min(W,H), th=S_*(.24+Math.random()*.18), fw=ax?th:th*256/362, fh=ax?th*362/256:th, L=ax?H:W, pitch=(ax?fh:fw)*1.07,
+n=Math.min(ax?6:10,Math.ceil(L/pitch)+1); let prev=-1;
+const st={ax,th,fw,fh,pitch,n,env:0,goal:1,x:Math.random()*pitch,v:0,still:0,queue:[],until:t+12+Math.pow(P.blitzdauer.v,1.2)*48,
+frames:[...Array(n)].map(()=>{ const img=filmImg(prev); prev=img; return {img,seed:Math.floor(Math.random()*999)}; })};
+st.pos=at!=null?at:Math.random()*Math.max(1,(ax?W:H)-th); return st; }
+function filmLine(st){ const s=FELD.s, c=st.pos+st.th/2; return st.ax?Math.floor((c-FELD.x0)/FELD.cs):s.rows-1-Math.floor((c-FELD.y0)/FELD.cs); }
+function filmAlong(st,i){ const s=FELD.s, [X,Y]=feldXY(i%s.cols,i/s.cols|0); return st.ax?Y:X; }
+function filmFrameAt(st,a){ const k=Math.floor((a-st.x+st.pitch)/st.pitch); return st.frames[Math.max(0,Math.min(st.n-1,k))]; }
+function filmPaint(key){ let h=2166136261>>>0; for(let c=0;c<key.length;c++) h=Math.imul(h^key.charCodeAt(c),16777619)>>>0; return h%IMETA.n; }
+function filmTick(st,t,dt,live){
+const s=FELD.s;
+if(live){ const arr=st.ax?FELD.flowV:FELD.flowH, n_=arr.length, idx=Math.max(0,Math.min(n_-1,filmLine(st))), flow=arr[idx]+.5*((arr[idx-1]||0)+(arr[idx+1]||0));
+let best=idx, bv=Math.abs(arr[idx])*1.3+.2; for(let j=0;j<n_;j++) if(Math.abs(arr[j])>bv){ bv=Math.abs(arr[j]); best=j; }
+const [bx,by]=feldXY(st.ax?best:0,st.ax?0:best), tpos=Math.max(-st.th*.15,Math.min((st.ax?W:H)-st.th*.85,(st.ax?bx:by)-st.th/2));
+st.pos+=(tpos-st.pos)*(1-Math.exp(-dt/7));
+const vt=Math.sign(flow)*st.pitch*.18*Math.min(2.5,Math.abs(flow)/1)*(.5+P.tempo.v);
+st.v+=(vt-st.v)*(1-Math.exp(-dt/1.4)); st.still=Math.abs(flow)<.25?st.still+dt:0; }
+else { const F=typeof SETZ!=='undefined'?SETZ.fo:null, dir=F?(F[st.ax?1:0].d||1):1, pull=F?.35+F[3].v*.9:.6;
+st.v+=(dir*st.pitch*.11*pull*(.4+P.tempo.v*1.2)-st.v)*(1-Math.exp(-dt/1.8)); }
+st.x+=st.v*dt;
+const P_=st.pitch, next=prev=>st.queue.length?st.queue.shift():filmImg(prev);
+while(st.x>=P_){ st.x-=P_; const f=st.frames.pop(); f.img=next(st.frames[0].img); f.seed=Math.floor(Math.random()*999); st.frames.unshift(f); }
+while(st.x<0){ st.x+=P_; const f=st.frames.shift(); f.img=next(st.frames[st.frames.length-1].img); f.seed=Math.floor(Math.random()*999); st.frames.push(f); }
+if(st.goal&&(t>st.until||(live&&st.still>7))){ st.goal=0; FILM.next[st.ax]=t+Math.max(3,(1.5+Math.random()*2.5)*(.5+Math.pow(1-P.haeufigkeit.v,2)*10)); }
+st.env+=(st.goal-st.env)*(1-Math.exp(-dt/2.2)); }
 function winTick(t,dt){
-if(HOLD.on||HOLD.env>.05) WN.next=Math.max(WN.next,t+1);
-if(!FILM.goal&&FILM.env<.002&&t>=WN.next&&!(typeof SYNC!=='undefined'&&SYNC.quiet)) filmStart(t);
-if(FILM.goal&&t>FILM.until){ FILM.goal=0; WN.next=t+Math.max(4,(2+Math.random()*3)*(.6+Math.pow(1-P.haeufigkeit.v,2)*14)); }
-FILM.env+=(FILM.goal-FILM.env)*(1-Math.exp(-dt/2.2)); WN.rest=Math.max(WN.rest*Math.exp(-dt/(1+Math.pow(P.nachrauschen.v,1.5)*8)),FILM.goal?0:FILM.env*.1);
-wBuf.fill(0); wBuf2.fill(0); WN.cur=null;
-if(FILM.env<.002) return;
-const F=typeof SETZ!=='undefined'?SETZ.fo:null, dir=F?(F[0].d||1):1, pull=F?.35+F[3].v*.9:.6;
-const L=FILM.vert?H:W, cx=FILM.vert?W*.5:L*.5, cy=FILM.vert?L*.5:FILM.y+FILM.h*.5;
-const dens=typeof MIL!=='undefined'&&MIL.read?(MIL.read(0,FILM.vert?FILM.y+FILM.h*.5:cx,FILM.vert?cx:cy).d||0):0;
-const target=dir*FILM.pitch*.11*pull*(.4+P.tempo.v*1.2)*(CLK.speed||1)*(1-.6*Math.min(1,dens));
-if(typeof SV_MACHINE!=='undefined'){ const r=SV_MACHINE.snapshot().stats.ruleRevisions; if(FILM.rev>=0&&r>FILM.rev) FILM.v+=dir*FILM.pitch*.12; FILM.rev=r; }
-FILM.v+=(target-FILM.v)*(1-Math.exp(-dt/1.8)); FILM.x+=FILM.v*dt;
-const P_=FILM.pitch, n=FILM.n;
-while(FILM.x>=P_){ FILM.x-=P_; const last=FILM.frames.pop(); last.img=filmImg(FILM.frames[0].img); last.seed=Math.floor(Math.random()*999); FILM.frames.unshift(last); }
-while(FILM.x<0){ FILM.x+=P_; const first=FILM.frames.shift(); first.img=filmImg(FILM.frames[FILM.frames.length-1].img); first.seed=Math.floor(Math.random()*999); FILM.frames.push(first); }
-const a=FILM.env*FILM.env*(3-2*FILM.env);
-FILM.frames.forEach((fr,i)=>{ const s0=-P_+FILM.x+i*P_+(P_-FILM.w)/2;
-const r=FILM.vert?[FILM.y,s0,FILM.h,FILM.w]:[s0,FILM.y,FILM.w,FILM.h];
-wBuf.set(r,i*4); wBuf2.set([fr.img,a,fr.seed,0],i*4); });
-WN.cur=null; WN.film={x:FILM.vert?W*.5:W*.5,y:FILM.vert?H*.5:FILM.y+FILM.h*.5,r:FILM.h*.6,a};
+if(HOLD.on||HOLD.env>.05){ FILM.next[0]=Math.max(FILM.next[0],t+1); FILM.next[1]=Math.max(FILM.next[1],t+1); }
+const quiet=typeof SYNC!=='undefined'&&SYNC.quiet, live=!!(FELD.on&&FELD.s&&FELD.a>.05&&FELD.flowH);
+if(live) for(const e of FELD.flog.splice(0)){
+if(e.op==='verwerfung'){ for(const st of FILM.S){ if(!st||!st.goal) continue; const s=FELD.s, line=st.ax?e.i%s.cols:(e.i/s.cols|0);
+if(Math.abs(line-filmLine(st))<=1){ st.v=-st.v*.6-Math.sign(st.v||1)*st.pitch*.05; const f=filmFrameAt(st,filmAlong(st,e.i)); f.img=filmImg(f.img); } } }
+else if(e.op==='wiederlesen'){ for(const st of FILM.S) if(st&&st.goal) st.v-=Math.sign(st.v||1)*st.pitch*.3; }
+else if(e.op==='organisation'&&e.key){ const s=FELD.s, img=filmPaint(e.key); let best=null, bd=1e9;
+for(const st of FILM.S){ if(!st||!st.goal) continue; const d=Math.abs((st.ax?e.i%s.cols:(e.i/s.cols|0))-filmLine(st)); if(d<bd){ bd=d; best=st; } }
+if(best&&best.queue.length<3) best.queue.push(img); }
+else if(e.op==='dissemination'&&!quiet){ const s=FELD.s; for(const ax of [0,1]) if(!FILM.S[ax]&&t>=FILM.next[ax]-4){ const [X,Y]=feldXY(e.i%s.cols,e.i/s.cols|0), th0=Math.min(W,H)*.3; FILM.S[ax]=filmMake(ax,t,(ax?X:Y)-th0/2); break; } } }
+for(const ax of [0,1]){ if(FILM.S[ax]||quiet||t<FILM.next[ax]) continue;
+if(live){ const arr=ax?FELD.flowV:FELD.flowH; let best=-1, bv=.8+(1-P.haeufigkeit.v)*2.5; for(let j=0;j<arr.length;j++) if(Math.abs(arr[j])>bv){ bv=Math.abs(arr[j]); best=j; }
+if(best>=0){ const [X,Y]=feldXY(ax?best:0,ax?0:best), st=filmMake(ax,t); st.pos=(ax?X:Y)-st.th/2; FILM.S[ax]=st; } }
+else if(!FILM.S[1-ax]||Math.random()<.3) FILM.S[ax]=filmMake(ax,t); else FILM.next[ax]=t+4; }
+for(const ax of [0,1]){ const st=FILM.S[ax]; if(!st) continue; filmTick(st,t,dt,live); if(!st.goal&&st.env<.002) FILM.S[ax]=null; }
+const envs=FILM.S.map(st=>st?st.env:0), any=Math.max(...envs);
+WN.rest=Math.max(WN.rest*Math.exp(-dt/(1+Math.pow(P.nachrauschen.v,1.5)*8)),FILM.S.some(st=>st&&!st.goal)?any*.1:0);
+wBuf.fill(0); wBuf2.fill(0); WN.cur=null; WN.film=[];
+FILM.S.forEach((st,ax)=>{ if(!st||st.env<.002) return; const a=st.env*st.env*(3-2*st.env), base=ax?10:0, len=ax?st.fh:st.fw;
+st.frames.forEach((fr,i)=>{ if(i>=(ax?6:10)) return; const s0=-st.pitch+st.x+i*st.pitch+(st.pitch-len)/2;
+wBuf.set(ax?[st.pos,s0,st.fw,st.fh]:[s0,st.pos,st.fw,st.fh],(base+i)*4); wBuf2.set([fr.img,a,fr.seed,0],(base+i)*4); });
+WN.film.push(ax?{x:st.pos+st.th/2,y:H/2,r:st.th*.6,a}:{x:W/2,y:st.pos+st.th/2,r:st.th*.6,a}); });
 }
 /* ---------- fluss: kenograms flowing inside the crack bands ---------- */
 function streamNew(k){ const tri=new Uint8Array(3+Math.round(P.werte.v*5)); let m=0;
@@ -2093,7 +2120,7 @@ the archive is the ground of the picture (space-time bands); one sees the past c
 · organisation: a local configuration (up to renaming and shift) that persists, exchanges its material, and is produced by at least two places.
 organisations appear as the big signs. the layers of sv are views of this one process. */
 const FP=['F','I','C','U'], FBIT={F:1,I:2,C:4,U:8}, F_K=8192, F_READ=[1,0,3,2,3];
-const FELD={on:true,a:0,s:null,silent:false,key:'',x0:0,y0:0,cs:0,ghosts:[],log:[],scan:0,lastVoice:0};
+const FELD={on:true,a:0,s:null,silent:false,key:'',x0:0,y0:0,cs:0,ghosts:[],log:[],flog:[],scan:0,lastVoice:0,flowH:null,flowV:null};
 function fr(s){ let a=s.seed=(s.seed+0x6D2B79F5)|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }
 function fI(s,x,y){ return x>=0&&y>=0&&x<s.cols&&y<s.rows?y*s.cols+x:-1; }
 function fV(s,x,y){ const i=fI(s,x,y); return i<0?-2:s.v[i]; }
@@ -2117,7 +2144,7 @@ s.terr[p]=T; }
 function fLoc(s,p,i){ return s.loci[p][s.terr[p][i]]; }
 function fCells(s,p,k){ const T=s.terr[p], out=[]; for(let i=0;i<T.length;i++) if(T[i]===k) out.push(i); return out; }
 function fCount(s){ let n=0; for(const v of s.v) if(v>=0) n++; return n; }
-function fEvent(s,op,i,p,extra){ s.st.ev[op]=(s.st.ev[op]||0)+1; if(!FELD.silent&&s===FELD.s){ FELD.log.push({op,i,p,...extra}); if(FELD.log.length>40) FELD.log.shift(); } }
+function fEvent(s,op,i,p,extra){ s.st.ev[op]=(s.st.ev[op]||0)+1; if(!FELD.silent&&s===FELD.s){ const e={op,i,p,...extra}; FELD.log.push(e); if(FELD.log.length>40) FELD.log.shift(); FELD.flog.push(e); if(FELD.flog.length>60) FELD.flog.shift(); } }
 function fNew(s,i,v,o){ const id=s.nid++, h=fHash(id), src=o.src>=0?o.src:i;
 return {id,born:s.T,conf:s.T,pm:(FBIT[o.p]||0)|(o.pm||0),fx:src%s.cols,fy:src/s.cols|0,t0:s.T,jx:h[0],jy:h[1],js:h[2],sid:null,osid:null,st:-9,lit:s.T,org:-9}; }
 function fApply(s,i,o){ const cur=s.v[i];
@@ -2188,7 +2215,10 @@ E.v=nv; E.re=s.T; s.st.wieder++; fEvent(s,'wiederlesen',cells[0],'U'); if(!FELD.
 /* offers, mediation, rejection, dissemination */
 function fResolve(s,O){ const by=new Map(); for(const o of O){ let a=by.get(o.i); if(!a) by.set(o.i,a=[]); a.push(o); }
 for(const i of [...by.keys()].sort((a,b)=>a-b)){ const os=by.get(i), vals=[...new Set(os.map(o=>o.v))];
-if(vals.length===1){ fApply(s,i,os[0]); s.st.acc++; os.forEach(o=>o.l.ok++); continue; }
+if(vals.length===1){ fApply(s,i,os[0]); s.st.acc++; os.forEach(o=>o.l.ok++);
+const o=os[0]; if(o.src>=0&&o.src!==i&&s===FELD.s&&!FELD.silent&&FELD.flowH&&(o.p==='F'||o.p==='C')){ const dx=i%s.cols-o.src%s.cols, dy=(i/s.cols|0)-(o.src/s.cols|0), w=o.p==='F'?1.5:1;
+if(dy===0&&dx) FELD.flowH[i/s.cols|0]+=Math.sign(dx)*w; else if(dx===0&&dy) FELD.flowV[i%s.cols]+=Math.sign(dy)*w; }
+continue; }
 const x=i%s.cols, y=i/s.cols|0, ex=vals.filter(v=>v>=0); for(const d of [[1,0],[-1,0],[0,1],[0,-1]]){ const w=fV(s,x+d[0],y+d[1]); if(w>=0) ex.push(w); }
 if(s.v[i]>=0) fApply(s,i,{v:-1,op:'verwerfung'});
 fApply(s,i,{v:fFresh(s,ex),p:'',op:'verwerfung',src:-1,pm:os.reduce((a,o)=>a|(FBIT[o.p]||0),0)});
@@ -2222,7 +2252,7 @@ o.cells=c.cells; for(const id of c.ids) if(!o.ids.includes(id)) o.ids.push(id); 
 let n=0;
 for(const [k,o] of [...s.orgs]){ const pres=o.hist.reduce((a,b)=>a+b,0), places=[1,2,4,8].filter(b=>o.pm&b).length;
 if(pres===0&&o.hist.length>=12){ if(o.est&&s===FELD.s) feldOrgEnd(o); s.orgs.delete(k); continue; }
-if(!o.est&&o.hist.length>=8&&pres>=7&&o.ids.length>=o.marks+3&&places>=2){ o.est=true; s.st.orgTotal++; fRueck(s,o); fEvent(s,'organisation',o.cells[0],'');
+if(!o.est&&o.hist.length>=8&&pres>=7&&o.ids.length>=o.marks+3&&places>=2){ o.est=true; s.st.orgTotal++; fRueck(s,o); fEvent(s,'organisation',o.cells[0],'',{key:k});
 if(!FELD.silent&&s===FELD.s) feldOrgBegin(s,o); }
 if(o.est&&pres>0){ n++; for(const i of o.cells) for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const j=fI(s,i%s.cols+dx,(i/s.cols|0)+dy); if(j>=0&&s.ins[j]) s.ins[j].org=s.T; } } }
 s.st.org=n; }
@@ -2272,9 +2302,9 @@ if(append) MD.head=(E.md+s.rows-1)%R; MD.dirty=true; }
 function feldRow(len){ const s=FELD.s; if(!s) return null; const out=[]; let y=Math.floor(Math.random()*s.rows);
 for(let k=0;k<s.rows&&out.length<len;k++,y=(y+1)%s.rows) for(let x=0;x<s.cols&&out.length<len;x++){ const v=s.v[y*s.cols+x]; if(v>=0) out.push(v); }
 return out.length>=2?SV_OPERATIVE.canonical(out):null; }
-function feldInit(){ const rows=H>W*1.15?14:9, cs=Math.min(H*.92/rows,W*.96/16), cols=Math.max(7,Math.floor(W*.96/cs));
+function feldInit(){ const port=H>W*1.15, cs=port?W/9:H/9, cols=port?9:Math.max(7,Math.round(W/cs)), rows=port?Math.max(9,Math.round(H/cs)):9;
 FELD.cs=cs; FELD.x0=(W-cols*cs)/2; FELD.y0=(H-rows*cs)/2; FELD.key=W+'x'+H; FELD.ghosts=[];
-FELD.s=fMake(cols,rows,(Math.random()*1e9)|0); }
+FELD.s=fMake(cols,rows,(Math.random()*1e9)|0); FELD.flowH=new Float32Array(rows); FELD.flowV=new Float32Array(cols); FELD.flog=[]; }
 function feldTick(t,dt){
 const quiet=typeof SYNC!=='undefined'&&SYNC.quiet, go=FELD.on&&!quiet;
 FELD.a+=((go?1:0)-FELD.a)*Math.min(1,dt*.4); if(FELD.a<.002){ FELD.a=0; if(!FELD.on) return; }
@@ -2285,6 +2315,7 @@ for(const v of voices){ if(v.feld||v.typed||v.edge||v.t0<=FELD.lastVoice) contin
 if(i>=0&&s.v[i]<0&&Math.random()<.5){ const ex=[fV(s,x-1,y),fV(s,x+1,y),fV(s,x,y-1),fV(s,x,y+1)].filter(u=>u>=0); fApply(s,i,{v:fFresh(s,ex),p:'',op:'umwelt',src:-1}); fEvent(s,'umwelt',i,''); } }
 FELD.lastVoice=Math.max(FELD.lastVoice,...voices.map(v=>v.t0),FELD.lastVoice);
 fStep(s,dt);
+const dk=Math.exp(-dt/5); for(const a of [FELD.flowH,FELD.flowV]) for(let j=0;j<a.length;j++) a[j]*=dk;
 FELD.ghosts=FELD.ghosts.filter(g=>s.T-g.t0<1.8); }
 function feldDraw(t,put){ const s=FELD.s; if(!s) return; const cs=FELD.cs, T=s.T, ez=x=>{ x=Math.max(0,Math.min(1,x)); return x*x*(3-2*x); };
 const one=(sid,X,Y,h,al,ch)=>{ if(sid==null||al<.01) return; const o=tkW(sid), w=(o[1]-o[0])*h/RMETA.ch; put(X-w/2,Y-h/2,h,sid,FELD.a*al,o[0],o[1],ch); };
@@ -2341,7 +2372,7 @@ if(P.pz.v>0)for(const v of voices){const a=glyphPresence(v,t)*P.pz.v, r=base*Mat
 if(P.pk.v>0&&K.n>0&&K.cell){const stride=Math.max(1,Math.ceil(K.n/650));for(let i=0;i<K.n;i+=stride){const j=i*4;stamp(1,K.inst[j]+K.cell*.5,K.inst[j+1]+K.cell*.5,K.cell*.78,Math.min(.8,K.inst[j+3]*P.pk.v*.65*stride));}}
 if(TK.a>.002)for(const it of TK.items)if(it.x+it.w>=0&&it.x<W)stamp(2,it.x+it.w*.5,it.y+it.h*.5,Math.max(it.h,it.w)*.7,TK.a*.45);
 if(TK.ta>.002&&TK.st){const fade=TK.st.end<1e8?clamp((TK.st.end-t)/Math.max(1,120/bpm())):1;for(const z of TK.st.words)stamp(2,z.x+z.w*.5,z.y+z.h*.5,Math.max(z.h,z.w)*.7,TK.ta*fade*clamp((t-z.t0)/1.8)*.45);}
-if(P.pf.v>0&&WN.film&&WN.film.a>.01){const z=WN.film;stamp(3,z.x,z.y,Math.min(m*.4,z.r),z.a*P.pf.v*.55);}
+if(P.pf.v>0&&WN.film) for(const z of WN.film) if(z.a>.01) stamp(3,z.x,z.y,Math.min(m*.4,z.r),z.a*P.pf.v*.55);
 if(P.pf.v>0&&HOLD.env>.002)stamp(3,HOLD.r[0]+HOLD.r[2]*.5,HOLD.r[1]+HOLD.r[3]*.5,m*.4,HOLD.env*.4);
 }
 function step(t){if(W<1||H<1)return;if(W!==w||H!==h)reset(W,H);const dt=last===null?0:clamp(t-last,0,.25);last=t;
