@@ -506,6 +506,7 @@ a.v+=(a.target-a.v)*(1-Math.exp(-dt/(6+i*3)));SCORE.value[i]=a.v;P[k].v=P[k].b*a
 SCORE.active=true;GEN.state='operative';
 }
 function dramStep(t){
+if(GEN.on&&GEN.dram&&PULS.live){ if(SCORE.op){ SCORE.op=null; } dramField(t); return; }
 if(opVisualActive()&&GEN.dram){opDram(t);return;}
 if(SCORE.op){SCORE.op=null;SCORE.active=false;GEN.state='stille';SCORE.from=SCORE.value.slice();SCORE.to=SCORE.value.slice();SCORE.start=t;SCORE.dur=1;scoreTarget(t,[1,1,1,1],2);}
 const active=GEN.on&&GEN.dram;
@@ -530,6 +531,7 @@ const depth=P.gtiefe.v, sp=.15+Math.pow(P.gtempo.v,2)*4;
 if(!SCORE.was||t>=SCORE.next){ SCORE.was=true; SCORE.next=t+(12+Math.random()*26)/sp;
 const candidates=FOCUS.map(g=>g.filter(k=>!GEN.locked.has(k)&&P[k].m.includes(S.mode))).filter(g=>g.length);
 SCORE.focus=candidates.length?candidates[Math.floor(Math.random()*candidates.length)]:[];
+if(PULS.live){ const [p,r]=pulsDominant(); SCORE.fp=p; SCORE.focus=PFAM[p].filter(k=>P[k]&&!GEN.locked.has(k)&&P[k].m.includes(S.mode)); SCORE.next=t+(14+12*Math.max(0,1.5-r))/sp; }
 }
 const quiet=GEN.dram&&(SCORE.value[0]+SCORE.value[1]<.28);
 for(const k in P){ if(GEN.locked.has(k)||SCORE.gates.includes(k)) continue;
@@ -537,7 +539,7 @@ const enabled=!quiet&&SCORE.focus.includes(k);
 let g=GEN.segs[k]; if(!g) g=GEN.segs[k]={from:0,to:0,t0:t,dur:0,enabled:false};
 const f=g.dur>0?Math.max(0,Math.min(1,(t-g.t0)/g.dur)):1;
 const current=g.from+(g.to-g.from)*f*f*(3-2*f);
-if(enabled!==g.enabled||f>=1){g.from=current; g.to=enabled?Math.random()*2-1:0; g.t0=t; g.dur=(enabled?5+Math.random()*13:4)/sp; g.enabled=enabled;}
+if(enabled!==g.enabled||f>=1){g.from=current; g.to=enabled?(PULS.live?Math.max(-1,Math.min(1,Math.sin(PULS.ph[SCORE.fp||0]+SCORE.focus.indexOf(k)*1.9)*.7+Math.tanh((prel(PULS.rate[SCORE.fp||0],PULS.slow[SCORE.fp||0])-1)*2)*.5)):Math.random()*2-1):0; g.t0=t; g.dur=(enabled?5+Math.random()*13:4)/sp; g.enabled=enabled;}
 const x=Math.max(0,Math.min(1,(t-g.t0)/g.dur));
 P[k].v=P[k].b===0?0:Math.max(0,Math.min(1,P[k].b+(g.from+(g.to-g.from)*x*x*(3-2*x))*depth*.6));
 }
@@ -567,6 +569,8 @@ const f=r.cT/r.cL, sm=f*f*(3-2*f); r.cv=r.c0+(r.c1-r.c0)*sm;
 const x=P_.b%1, m=.5+.5*Math.sin(P_.m*6.283), sh=Math.sin(x*6.283)*(1-m)*(1-m)+(1-4*Math.abs(x-.5))*2*m*(1-m)+(2*x-1)*m*m;
 r.ev+=(-.8*r.ev-.5*r.e)*dt+.9*Math.sqrt(dt)*gss(); r.e=Math.max(-1.2,Math.min(1.2,r.e+r.ev*dt));
 if(!D){ this.v={a:0,b:0,c:0,d:0,e:0}; return; }
+if(typeof PULS!=='undefined'&&PULS.live){ const fr=x=>{ x/=6.2832; return x-Math.floor(x); }, x2=fr(PULS.ph[1]), m2=.5+.5*Math.sin(PULS.ph[3]*.37), sh2=Math.sin(x2*6.283)*(1-m2)*(1-m2)+(1-4*Math.abs(x2-.5))*2*m2*(1-m2)+(2*x2-1)*m2*m2;
+this.v={a:D*Math.sin(PULS.ph[0]), b:D*sh2, c:D*PULS.cv, d:D*(.55*Math.sin(PULS.ph[3])+.45*QY.tri[0]), e:D*PULS.chaos}; return; }
 this.v={a:D*Math.sin(P_.a*6.283), b:D*sh, c:D*r.cv, d:D*(.55*Math.sin(P_.d*6.283+1.3)+.45*QY.tri[0]), e:D*r.e}; } };
 const FX={wet:[.42,.5,.55], on(){ return S.dly>0||S.rev>0||S.grn>0; }};
 const DLY=['aus','½ schlag','1 schlag','2 schläge'], REV=['aus','klein','weit','endlos'], GRN=['aus','hauch','wolke','sturm'], LFON=['aus','sanft','mittel','tief'], LFOR=['langsam','mittel','schnell'];
@@ -1830,7 +1834,7 @@ const sig=[FR.ent.head,...FR.last,FR.ent.term]; kmStart(t,kCap(normal(Uint8Array
 const maxN=2+Math.round(P.spuren.v*6);
 if(typeof SYNC!=='undefined'&&SYNC.quiet){}
 else if(S.kart===CLV) clavTick(t,k);
-else if(t>KM.next && (KM.list.filter(m=>!m.speed).length<maxN||KM.force)&&KM.list.length<16){
+else if((PULS.live?(PULS.kmDue>=1||KM.force):t>KM.next) && (KM.list.filter(m=>!m.speed).length<maxN||KM.force)&&KM.list.length<16){ if(PULS.live) PULS.kmDue=Math.max(0,PULS.kmDue-1);
 const full=KM.force||(KM.list.filter(m=>m.speed>0).length<3&&Math.random()<P.durchzug.v*.6), dir=kmDir(), kind=S.kmix||S.kart>=5?Math.floor(Math.random()*3):S.mode-5;
 const fk=S.kart>=5?KFORM[S.kart-5]:(!full&&!KM.force&&!KM.block&&Math.random()<(S.kart===4?.6:.42))?KFORM[Math.floor(Math.random()*KFORM.length)]:null;
 if(fk&&kmForm(t,k,fk,dir,S.kart<5?kmContent(k,5+Math.floor(Math.random()*4),kind):null)){ }
@@ -1981,7 +1985,13 @@ function figTick(t){
 if(!IMPF) return; if(!FIG.P) FIG.P=prog(FS_FIG);
 const quiet=typeof SYNC!=='undefined'&&SYNC.quiet, on=P.figur.v>0&&FIG.tex;
 let c=FIG.cur;
-if(!c&&on&&!quiet&&t>FIG.next){
+const fl=typeof PULS!=='undefined'&&PULS.live;
+if(!c&&on&&!quiet&&fl&&FIG.req&&t>FIG.next){ const r=FIG.req, s=FELD.s, hh=hStr(r.key); FIG.req=null;
+const h=Math.min(H,H*(.86+(hh%14)/100)*(.7+P.figur.v*.4)), w=h*FIG.w/FIG.h, [X,Y]=feldXY(r.i%s.cols,r.i/s.cols|0);
+const x=Math.max(w*.05,Math.min(W-w*1.05,X-w*.5)), y=Math.max(0,Math.min(H-h,Y-h*.5)), a=hh%FIG.n;
+c=FIG.cur={x,y,w,h,a,b:a,mix:1,t0:t,life:(40+(hh>>>8)%50)*(.6+P.figur.v*.8),hold:t+6+(hh>>>4)%6,fade:0,env:0,flip:!!(hh&64),key:r.key,step:0};
+mdDisturb((x+w*.5)/W); }
+if(!c&&on&&!quiet&&!fl&&t>FIG.next){
 const h=Math.min(H,H*(.86+Math.random()*.14)*(.7+P.figur.v*.4)), w=h*FIG.w/FIG.h;   /* cells hold the full standing height (1200 of the drawing), so the box is a little taller */
 const [px]=typeof MIL!=='undefined'?MIL.place(3):[Math.random()*W];
 const lo=RAND.on?W*.24:w*.1, hi=RAND.on?W*.76-w:W-w*1.1;   /* keeps clear of the edge chains */
@@ -1993,9 +2003,10 @@ mdDisturb((x+w*.5)/W); KM.next=Math.min(KM.next||1e9,t+3);
 if(c){ const dt=Math.min(.1,Math.max(0,t-(c.lt||t))); c.lt=t;
 const goal=(on&&!quiet&&t-c.t0<c.life)?1:0;
 c.env+=(goal-c.env)*(1-Math.exp(-dt/(goal?4.5:6)));
-if(c.mix<1){ c.mix=Math.min(1,c.mix+dt/(3+Math.random()*.01)/1.3); if(c.mix>=1){ c.a=c.b; c.hold=t+5+Math.random()*8; } }
-else if(t>c.hold){ const nb=FIG.nb[c.a]; c.b=nb[Math.floor(Math.random()*nb.length)]; c.mix=0; }
-if(!goal&&c.env<.004){ FIG.cur=null; FIG.next=t+(25+Math.random()*60)*(1.6-P.figur.v); }
+if(c.mix<1){ c.mix=Math.min(1,c.mix+dt/(3+Math.random()*.01)/1.3); if(c.mix>=1){ c.a=c.b; c.hold=t+(c.key?10+(hStr(c.key)+c.step)%8:5+Math.random()*8); } }
+else if(t>c.hold){ const nb=FIG.nb[c.a]; c.b=c.key?nb[(hStr(c.key)+(c.step++))%nb.length]:nb[Math.floor(Math.random()*nb.length)]; c.mix=0; if(c.key) c.hold=t+14; }
+if(c.key&&fl){ const o=FELD.s.orgs.get(c.key); if((!o||!o.est)&&t-c.t0<c.life) c.life=t-c.t0; }
+if(!goal&&c.env<.004){ FIG.cur=null; FIG.next=t+(c.key?15:(25+Math.random()*60))*(1.6-P.figur.v); }
 }
 const amt=c?c.env*Math.min(1,P.figur.v*2):0;
 if(!FIG.tex) return;   /* written every frame: the alpha channel of the imprint target belongs to the figure */
@@ -2015,6 +2026,7 @@ function orgGet(k){ return k==='tk'?TK.on:k==='top'?TK.top:RAND.on; }
 function orgLayers(t){
 if(!GEN.on||(typeof SYNC!=='undefined'&&SYNC.quiet)){ return; }
 if(t<ORG.lock) return;
+if(PULS.live){ orgField(t); return; }
 const live=voices.filter(v=>v.tr==null&&!v.typed), mass=Math.min(1,live.reduce((a,v)=>a+v.sc*v.sc,0)/2.5), kn=Math.min(1,KM.list.length/8);
 ORG.L.forEach((L,i)=>{ if(t<L.next) return;
 const q=typeof SV_MACHINE!=='undefined'?SV_MACHINE.projection(i,null):null, o=q&&q.obs;
@@ -2155,7 +2167,7 @@ s.terr[p]=T; }
 function fLoc(s,p,i){ return s.loci[p][s.terr[p][i]]; }
 function fCells(s,p,k){ const T=s.terr[p], out=[]; for(let i=0;i<T.length;i++) if(T[i]===k) out.push(i); return out; }
 function fCount(s){ let n=0; for(const v of s.v) if(v>=0) n++; return n; }
-function fEvent(s,op,i,p,extra){ s.st.ev[op]=(s.st.ev[op]||0)+1; if(!FELD.silent&&s===FELD.s){ const e={op,i,p,...extra}; FELD.log.push(e); if(FELD.log.length>40) FELD.log.shift(); FELD.flog.push(e); if(FELD.flog.length>60) FELD.flog.shift(); } }
+function fEvent(s,op,i,p,extra){ s.st.ev[op]=(s.st.ev[op]||0)+1; if(!FELD.silent&&s===FELD.s){ const e={op,i,p,...extra}; FELD.log.push(e); if(FELD.log.length>40) FELD.log.shift(); FELD.flog.push(e); if(FELD.flog.length>60) FELD.flog.shift(); (FELD.plog||(FELD.plog=[])).push(e); if(FELD.plog.length>120) FELD.plog.shift(); } }
 function fNew(s,i,v,o){ const id=s.nid++, h=fHash(id), src=o.src>=0?o.src:i;
 return {id,born:s.T,conf:s.T,pm:(FBIT[o.p]||0)|(o.pm||0),fx:src%s.cols,fy:src/s.cols|0,t0:s.T,jx:h[0],jy:h[1],js:h[2],sid:null,osid:null,st:-9,lit:s.T,org:-9}; }
 function fApply(s,i,o){ const cur=s.v[i]; if(s===FELD.s&&!FELD.silent) fnAct(i,o,cur);
@@ -2372,7 +2384,7 @@ if(cur<0){ fApply(s,i,{v,p:'',op:'einschrift',src:-1}); acc++; }
 else if(cur===v){ const m=s.ins[i]; m.conf=s.T; m.lit=s.T; acc++; }
 else { const ix=i%s.cols, iy=i/s.cols|0, ex=[v,cur,fV(s,ix-1,iy),fV(s,ix+1,iy),fV(s,ix,iy-1),fV(s,ix,iy+1)].filter(u=>u>=0);
 fApply(s,i,{v:-1,op:'verwerfung'}); fApply(s,i,{v:fFresh(s,ex),p:'',op:'verwerfung',src:-1}); s.st.rej++; fEvent(s,'verwerfung',i,''); rej++; } });
-fEvent(s,'einschrift',cells[0],'',{kg});
+fEvent(s,'einschrift',cells[0],'',{kg,cells});
 flash(w+' · '+kg+' · '+acc+' aufgenommen'+(rej?' · '+rej+' verworfen':'')); }
 function einKey(e){ const c=e.code, k=e.key;
 if(c==='F10'){ e.preventDefault(); if(!e.repeat){ S.ein=!S.ein; EIN.word=''; EIN.press=null; flash(S.ein?'einfluss':'werkstatt · alle früheren funktionen'); legend(); } return true; }
@@ -2395,6 +2407,82 @@ function einLegend(){ const v=x=>'<i>'+x+'</i>', sec=(h,rows)=>'<div class="sec"
 return sec('einfluss',[['hand bewegen','rührt das rauschen auf'],['maustaste halten','verweilen: es beruhigt sich, was da ist, bleibt'],['rad','klima '+v(klimaName((EIN.klimaZ+.3)/.75))],['schreiben','ein wort geht als kenogramm ins feld · leer / ↵'],['shift leer','halten']])+
 sec('raum',[['↑ ↓','helligkeit'],['← →','kontrast'],['tab','vollbild'],['F7','ohne admin: '+v(typeof SYNC!=='undefined'?SYNC.abw:'stille')]])+
 sec('feld',[['stand',v(s?('organisationen '+s.st.org+' · verworfen '+s.st.rej):'–')],['esc','hilfe'],['F10','werkstatt (alle früheren funktionen)']]); }
+/* ---------- puls: eine quelle, viele lesarten ----------
+everything that moves in sv moves because the field moved. nothing keeps a clock of its own any more.
+the four places each have their own time (a locus ticks only when it reads a difference); here those times become
+the phases every other layer reads — F turns the first, I the second, C the third, U the fourth oscillator —
+and the field's measures are taken relative to its own recent past (it is compared with itself, not with a scale).
+the readings differ only in their inertia: marks answer at once, noise and film in seconds,
+kenograms in the rhythm of the code place, the dramaturgy and the patch over tens of seconds, figures over minutes.
+· dramaturgy: its states are the field's phases (still, organising, rejecting, breaking, fading), not a dice
+· patch: the oscillators are the places; chaos is the field's share of rejections; cables are patched by organisations and new loci, pulled by merges
+· lfo: the same phases; its wandering voltage takes a new course whenever the code place reads
+· voices: the foreign one speaks what has organised itself, and answers a written word with what the field made of it
+· kenograms: in the code place's rhythm; a re-reading of the past sends one straight across
+· figure: appears where an organisation forms (same organisation, same pose), changes pose where the field rejects, leaves with it
+· layers below, above, at the edge: when something has organised, when the code is busy, when enough has worn away */
+const PULS={ph:[0,0,0,0],w:[0,0,0,0],rate:[0,0,0,0],slow:[.5,.5,.5,.5],act:0,actS:1,acc:0,rej:0,share:0,shareS:.1,diss:0,dissS:.05,org:0,orgS:0,chaos:0,kmDue:0,cv:0,c0:0,c1:0,cT:9,last:null,s:null,live:false};
+const PSTEP=[Math.PI/6,Math.PI/5,Math.PI/4,Math.PI/8];
+const prel=(a,b)=>Math.max(0,Math.min(2.5,a/Math.max(1e-3,b)));
+function hStr(k){ let h=2166136261>>>0; for(let c=0;c<k.length;c++) h=Math.imul(h^k.charCodeAt(c),16777619)>>>0; return h; }
+function fLive(){ return !!(FELD.on&&FELD.s&&FELD.a>.5&&!(typeof SYNC!=='undefined'&&SYNC.quiet)); }
+function pulsTick(t,dt){ const s=FELD.s; PULS.live=fLive(); if(!s||!(dt>0)) return;
+const st=s.st, cur=[st.tick.F,st.tick.I,st.tick.C,st.tick.U,st.acc,st.rej,st.diss,st.merge];
+if(PULS.s!==s||!PULS.last){ PULS.s=s; PULS.last=cur; FELD.plog=[]; return; }
+const d=cur.map((x,i)=>Math.max(0,x-PULS.last[i])); PULS.last=cur;
+const ex=tau=>1-Math.exp(-dt/tau);
+for(let p=0;p<4;p++){ PULS.rate[p]+=(d[p]/dt-PULS.rate[p])*ex(3); PULS.slow[p]+=(PULS.rate[p]-PULS.slow[p])*ex(40);
+PULS.w[p]+=(d[p]*PSTEP[p]/dt-PULS.w[p])*ex(1.5); PULS.ph[p]+=PULS.w[p]*dt; }
+PULS.act+=((d[0]+d[1]+d[2]+d[3])/dt-PULS.act)*ex(6); PULS.actS+=(PULS.act-PULS.actS)*ex(60);
+PULS.acc+=(d[4]/dt-PULS.acc)*ex(6); PULS.rej+=(d[5]/dt-PULS.rej)*ex(6);
+PULS.share+=(PULS.rej/(PULS.acc+PULS.rej+.05)-PULS.share)*ex(4); PULS.shareS+=(PULS.share-PULS.shareS)*ex(60);
+PULS.chaos+=(Math.tanh((PULS.share-PULS.shareS)*12)-PULS.chaos)*ex(3);
+PULS.diss+=(d[6]/dt-PULS.diss)*ex(5); PULS.dissS+=(PULS.diss-PULS.dissS)*ex(90);
+PULS.org+=(st.org-PULS.org)*ex(6); PULS.orgS+=(PULS.org-PULS.orgS)*ex(45);
+PULS.kmDue=Math.min(3,PULS.kmDue+d[2]*.3);
+if(d[2]){ PULS.c0=PULS.cv; const g=PULS.ph[2]*.6180339; PULS.c1=2*(g-Math.floor(g))-1; PULS.cT=0; }
+PULS.cT+=dt; { const f=Math.min(1,PULS.cT/.9), sm=f*f*(3-2*f); PULS.cv=PULS.c0+(PULS.c1-PULS.c0)*sm; }
+if(d[7]&&PULS.live&&PATCH.cab.length>1){ const c=PATCH.cab.reduce((a,b)=>b.life>a.life?b:a); c.dur=Math.min(c.dur,c.life+8); }
+for(const e of (FELD.plog||[]).splice(0)) pulsEvent(t,s,e);
+if(EIN.reply&&t>EIN.reply.at){ const body=EIN.reply.cells.map(j=>s.v[j]>=0?fBig(fLoc(s,'I',j),s.v[j]):null); EIN.reply=null; frQueue(body,true); }
+if(FIG.req&&t-FIG.req.t>12) FIG.req=null; }
+function frQueue(body,pri){ while(body.length&&body[0]===null) body.shift(); while(body.length&&body[body.length-1]===null) body.pop();
+if(body.filter(g=>g!==null).length<2||(FR.fq&&FR.fq.pri&&!pri)) return; if(!FR.ent) frEntity(); FR.fq={sig:[FR.ent.head,...body.slice(0,12),FR.ent.term],body,pri}; }
+function pulsEvent(t,s,e){ if(!PULS.live) return;
+if(e.op==='organisation'&&e.key){ const o=s.orgs.get(e.key); if(!o||!o.cells.length) return; const i=o.cells[0], x=i%s.cols, y=i/s.cols|0, body=[];
+for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const j=fI(s,x+dx,y+dy); body.push(j>=0&&s.v[j]>=0?fBig(fLoc(s,'I',j),s.v[j]):null); }
+frQueue(body,false);
+if(!FIG.cur&&o.cells.length+o.marks>=6) FIG.req={i,key:e.key,t};
+patchFromField(t,e.key,o.pm,true); }
+else if(e.op==='dissemination') patchFromField(t,'d'+e.i+e.p+s.T.toFixed(1),FBIT[e.p]||1,false);
+else if(e.op==='wiederlesen'){ if(hStr(e.op+s.T.toFixed(2))%3===0) KM.force=true; }
+else if(e.op==='einschrift'&&e.cells) EIN.reply={at:t+1.6,cells:e.cells};
+else if(e.op==='verwerfung'&&FIG.cur&&FIG.cur.key){ const c=FIG.cur, [X,Y]=feldXY(e.i%s.cols,e.i/s.cols|0); if(X>c.x&&X<c.x+c.w&&Y>c.y&&Y<c.y+c.h) c.hold=Math.min(c.hold,t+.6); } }
+function patchFromField(t,key,pm,org){ if(t<(PATCH.nextF||0)||PATCH.cab.length>=7) return; PATCH.nextF=t+8;
+const h=hStr(key), bits=[0,1,2,3].filter(i=>pm&(1<<i)), src=bits.length?bits[(h>>>3)%bits.length]:(org?h%4:4);
+if(PATCH.cab.length>=5){ const c=PATCH.cab.reduce((a,b)=>b.life>a.life?b:a); c.dur=Math.min(c.dur,c.life+8); }
+PATCH.cab.push({s:src,d:(h>>>5)%PATCH.dest.length,a:((h>>>9)&1?-1:1)*(.4+((h>>>10)%60)/100),g:0,life:0,dur:30+(h>>>16)%90,key}); }
+function dramField(t){ const sp=.55+P.gtempo.v*.9;
+if(!SCORE.active){ SCORE.active=true; GEN.stateT0=t; }
+if(t>=(GEN.fNext||0)){ GEN.fNext=t+1;
+const actN=prel(PULS.act,PULS.actS), rejN=prel(PULS.share,PULS.shareS), dissN=prel(PULS.diss,PULS.dissS+.01), orgN=prel(PULS.org+.3,PULS.orgS+.3), orgD=PULS.org-PULS.orgS;
+const sc={stille:(1-actN)*1.4, zeichen:orgN*.6+Math.max(0,orgD)*1.5+(1-rejN)*.3, risse:rejN*.8+Math.max(0,PULS.chaos)*.5,
+bruch:t-(GEN.lastBruch||-1e9)>45?Math.max(0,dissN-1.6)*1.6:0, nachhall:Math.max(0,-orgD)*1.5+(GEN.state==='zeichen'||GEN.state==='bruch'?.25:0)};
+const st0=STATES[GEN.state]||STATES.stille, dwell=t-(GEN.stateT0||0);
+if(sc[GEN.state]!=null) sc[GEN.state]+=.15-Math.max(0,dwell*sp/st0.dur[1]-1)*.5;
+let best=GEN.state, bv=-1e9; for(const k in sc) if(sc[k]>bv){ bv=sc[k]; best=k; }
+if(best!==GEN.state&&(best==='bruch'||dwell>st0.dur[0]*.5/sp)||GEN.state==='bruch'&&dwell>10/sp&&best==='bruch'){
+const nx=GEN.state==='bruch'&&best==='bruch'?'nachhall':best; GEN.state=nx; GEN.stateT0=t; if(nx==='bruch') GEN.lastBruch=t;
+const st=STATES[nx]; scoreTarget(t,SCORE.gates.map(k=>st[k]),st.fade/sp); } }
+scoreMix(t); SCORE.gates.forEach((k,i)=>{P[k].v=P[k].b*SCORE.value[i];}); }
+const PFAM=[['streuung','tempo','zug'],['weichheit','leuchten','haeufigkeit'],['deckung','luecken','wechsel'],['anstieg','abklang','dauer']];
+function pulsDominant(){ let b=0, bv=-1; for(let p=0;p<4;p++){ const r=prel(PULS.rate[p],PULS.slow[p]); if(r>bv){ bv=r; b=p; } } return [b,bv]; }
+function orgField(t){ ORG.L.forEach(L=>{ if(t<L.next) return; let on;
+if(L.k==='tk') on=PULS.org>.5;
+else if(L.k==='top') on=prel(PULS.rate[2],PULS.slow[2])>1.1;
+else on=EDGE.mem[0].length+EDGE.mem[1].length>=4;
+if(on!==orgGet(L.k)) orgSet(L.k,on);
+L.next=t+(on?30:45)/Math.max(.4,CLK.speed||1); }); }
 /* the projections: the layers of sv as views of the field */
 function feldXY(x,y){ return [FELD.x0+(x+.5)*FELD.cs, FELD.y0+(FELD.s.rows-1-y+.5)*FELD.cs]; }
 function feldRelease(s,i,v){ if(typeof RAND==='undefined'||!RAND.on) return; const side=(i%s.cols)<s.cols/2?0:1; EDGE.mem[side].push(fBig(fLoc(s,'I',i),v)); if(EDGE.mem[side].length>16) EDGE.mem[side].shift(); }
@@ -2515,7 +2603,7 @@ requestAnimationFrame(loop); WD.f=performance.now();
 const pn=performance.now(), fps=15+Math.round(P.bildrate.v*45);
 if(pn-lastFrameP<1000/fps-2) return; lastFrameP=pn;
 if(HALT.hold||performance.now()<HALT.until) return;
-resize(); const t=now(); MIL.step(t); patchPre(); genStep(t); orgLayers(t); edgeTick(t); { const fdt=Math.min(.1,Math.max(0,t-(FELD.lt||t))); einTick(fdt); feldTick(t,fdt); } FELD.lt=t; patchTick(t); plasticSession(); LFO.tick(); freeTick(t); efTick(t); { const dt=Math.min(.1,t-(TK.lt||t)); TK.lt=t; tkTick(t,dt); tkDraw(t); }
+resize(); const t=now(); MIL.step(t); patchPre(); genStep(t); orgLayers(t); edgeTick(t); { const fdt=Math.min(.1,Math.max(0,t-(FELD.lt||t))); einTick(fdt); feldTick(t,fdt); pulsTick(t,fdt); } FELD.lt=t; patchTick(t); plasticSession(); LFO.tick(); freeTick(t); efTick(t); { const dt=Math.min(.1,t-(TK.lt||t)); TK.lt=t; tkTick(t,dt); tkDraw(t); }
 if(TX.lines.flat().length && t-TX.last>40){ TX.lines.flat().forEach(c=>c&&release(c)); TX.lines=[[]]; }
 const dtK=Math.min(.1,t-(KT.lt||t)); KT.lt=t;
 if(P.pk.v>0){ if(S.mode===8) ktTick(t,dtK); else kmTick(t,dtK); }
@@ -2524,7 +2612,8 @@ ankTick(t);
 if(typeof SYNC!=='undefined'&&SYNC.quiet){ FR.duck=1; }
 else if(GEN.on&&FR.on){ if(P.pz.v>.035||FR.active) frTick(t); else { FR.duck=1; FR.next=Math.max(FR.next,t+.5); } }
 else { FR.duck=1;
-if(GEN.on&&S.auto&&P.pz.v>0) dlgTick(t);
+if(PULS.live){}
+else if(GEN.on&&S.auto&&P.pz.v>0) dlgTick(t);
 else if((P.pz.v>0||P.pl.v>0)&&S.auto&&beatNow()>=(S.nextBeat||0)){ const b=Math.floor(beatNow()); S.nextBeat=b+Math.max(1,Math.round(stepInterval()*2)); S.lastStep=t; autoVoice(); } }
 const at=atkTime(), rt=relTime();
 voices=voices.filter(v=>{ if(v.holdUntil&&v.tr==null&&t>=v.holdUntil) release(v); return !(v.tr!=null&&t-v.tr>(v.rt||rt)); });
@@ -2754,7 +2843,8 @@ const result=relationReply(pat,replyKind(t),FR.ent.voc); const body=result.signs
 if(FR.taps.length && t-FR.taps[FR.taps.length-1]>1.3){ const k=FR.taps.length; FR.taps=[]; frSay(t,frCompose('antwort',k)); FR.follow=k+1; }
 while(FR.q.length && FR.q[0].at<=t){ const it=FR.q.shift(); if(it.rel>t){const v=trigger(it.idx,1,it.x,it.y,it.rel-t,it.sc);v.baseAngle=it.a;FR.msg.push(v);} }
 if(FR.active && t>FR.end){ FR.active=false; }
-if(!FR.active && !FR.taps.length && t>FR.next && P.pz.v>.035){
+if(PULS.live&&FR.fq&&!FR.active&&P.pz.v>.035){ const q=FR.fq; FR.fq=null; FR.last=q.body.filter(g=>g!==null); frSay(t,q.sig); }
+if(!PULS.live&&!FR.active && !FR.taps.length && t>FR.next && P.pz.v>.035){
 if(++FR.phrases%8===0){ const pool=SV_REL.palette(META.n); FR.ent.head=pool[0]; FR.ent.term=pool[1]; }
 if(FR.follow){ const k=FR.follow; FR.follow=0; frSay(t,frCompose('antwort',k)); }
 else { const r=Math.random(); frSay(t,frCompose(r<.3?'zaehlen':r<.55?'variation':'muster')); }
@@ -2781,14 +2871,15 @@ function patchPre(){ for(const k in PATCH.d){ const e=PATCH.d[k]; if(P[k]&&P[k].
 function patchTick(t){
 const dt=Math.min(.1,Math.max(0,t-(PATCH.lt||t))); PATCH.lt=t; if(!dt) return;
 const depth=.2*(S.lebV??LEB[S.leb]), o=PATCH.o, n=o.length;
-if(!PATCH.cab.length) for(let i=0;i<5;i++){ const c=patchCable(); c.life=Math.random()*c.dur; PATCH.cab.push(c); }
-if(t>PATCH.next){ PATCH.next=t+12+Math.random()*30; if(PATCH.cab.length<8) PATCH.cab.push(patchCable()); }
+if(!PULS.live&&!PATCH.cab.length) for(let i=0;i<5;i++){ const c=patchCable(); c.life=Math.random()*c.dur; PATCH.cab.push(c); }
+if(!PULS.live&&t>PATCH.next){ PATCH.next=t+12+Math.random()*30; if(PATCH.cab.length<8) PATCH.cab.push(patchCable()); }
 const live=voices.filter(v=>v.tr==null&&!v.typed), mass=Math.min(1,live.reduce((a,v)=>a+glyphPresence(v,t)*Math.min(4,v.sc*v.sc)*.35,0));
 PATCH.eg+=(mass-PATCH.eg)*Math.min(1,dt*.6); PATCH.ek+=(Math.min(1,KM.list.length/10)-PATCH.ek)*Math.min(1,dt*.4); PATCH.en+=(Math.min(1,P.rauschen.v*4)-PATCH.en)*Math.min(1,dt*.3);
 const fm=[0,0,0,0]; PATCH.cab.forEach(c=>{ if(c.d<0) fm[-1-c.d]+=c.a*c.g*PATCH.src(c.s); });
-for(let i=0;i<n;i++){ let k=0; for(let j=0;j<n;j++) if(j!==i) k+=Math.sin(o[j].p-o[i].p); o[i].p+=dt*6.2832*(o[i].f*(1+.6*fm[i]+.4*LFO.v.e)+.012*k); }
+if(PULS.live) for(let i=0;i<n;i++) o[i].p=PULS.ph[i];
+else for(let i=0;i<n;i++){ let k=0; for(let j=0;j<n;j++) if(j!==i) k+=Math.sin(o[j].p-o[i].p); o[i].p+=dt*6.2832*(o[i].f*(1+.6*fm[i]+.4*LFO.v.e)+.012*k); }
 const L=PATCH.lz, h=dt*.25*(1+.5*PATCH.eg); for(let s=0;s<3;s++){ const dx=10*(L[1]-L[0]), dy=L[0]*(28-L[2])-L[1], dz=L[0]*L[1]-2.667*L[2]; L[0]+=dx*h/3; L[1]+=dy*h/3; L[2]+=dz*h/3; }
-PATCH.c=Math.max(-1,Math.min(1,L[0]/18));
+PATCH.c=PULS.live?PULS.chaos:Math.max(-1,Math.min(1,L[0]/18));
 PATCH.cab.forEach(c=>{ c.life+=dt; const f=Math.min(1,c.life/8,(c.dur-c.life)/8); c.g=Math.max(0,f); });
 PATCH.cab=PATCH.cab.filter(c=>c.life<c.dur);
 if(!depth) return;
