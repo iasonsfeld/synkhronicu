@@ -82,7 +82,7 @@ The same typed rule can be evaluated as an operator here and as an operand elsew
 const SV_OPERATIVE = (()=>{
 'use strict';
 const choices=[[1,3],[1,2,3],[0,1,3],[0,1,3],[0,1,2,3]];
-const LIMIT=Object.freeze({vertices:128,edges:128,depth:3,events:64});
+const LIMIT=Object.freeze({vertices:256,edges:128,depth:3,events:64});
 const mod=(x,n)=>((x%n)+n)%n;
 const port=(shift=0,path=[],edges=[])=>({shift,path,edges});
 const seedFrame=d=>d==='time'?[port(0,[0,0]),port(0,[0]),port()]:[port(-1),port(),port(1)];
@@ -305,6 +305,9 @@ if(!(obs.hist[g]>0&&(obs.repeated||obs.focus?.slot===g))){stats.rejected++;log(s
 const before=s.meta.slice();s.meta=next;s.metaRevision++;stats.meta++;remember(s,log(s,'metarule-revision',{from:m.from,origin:m.origin,before,after:next,program:m.op,operandType:'metarule'}));return;
 }
 if(m.kind==='input'){
+if(m.program){const g=observedSlot(s,obs)??0, r=apply(m.program,s.rule);
+if(m.base===key(s.rule)&&m.revision===s.revision&&r&&s.meta[g]!==4&&sources(s,frameOf(r)).every(Boolean)&&alter(s,r,'field-program',{from:m.from,program:m.program,origin:m.origin})){stats.accepted++;}
+else{stats.rejected++;log(s,'field-program-refused',{from:m.from,origin:m.origin});}return;}
 if(m.rule){if(validRule(m.rule)&&classify(s.rule,m.rule.domain)&&s.meta[obs.focus?.slot??0]!==4&&alter(s,{...s.rule,table:alignTable(m.rule.table,s.rule.schema)},'input-adopted'))stats.accepted++;else{stats.rejected++;log(s,'input-refused',{reason:'local-domain-or-policy'});}}
 else if(m.row?.length){const v=canonical(m.row);if(s.meta[obs.focus?.slot??0]===4){stats.rejected++;log(s,'input-refused',{reason:'local-policy'});}else{const i=rand(s.row.length);const before=s.row.slice();for(let j=0;j<Math.min(v.length,s.row.length);j++)if(v[j]!==255)s.row[(i+j)%s.row.length]=v[j]%8;log(s,'input-mediated',{before:canonical(before),after:canonical(s.row)});stats.accepted++;}}
 return;
@@ -339,6 +342,9 @@ dissolve(s);
 }
 function offer(rowOrRule){const all=[...sites.values()];if(!all.length)return;const s=pick(all),m={kind:'input',ready:time+.2,from:'human'};if(validRule(rowOrRule))m.rule=copy(rowOrRule);else if(Array.isArray(rowOrRule)&&rowOrRule.length)m.row=canonical(rowOrRule.slice(0,128));else return;
 if(s.inbox.length>=24)s.inbox.shift();s.inbox.push(m);wake(s,m.ready);stats.inputs++;log(s,'input-offered',{input:m.rule||m.row});}
+function offerProgram(id,program,revision,origin){const s=sites.get(id);if(!s||s.revision!==revision||!apply(program,s.rule))return false;
+const m={kind:'input',ready:time+.2,from:'field',program:copy(program),base:key(s.rule),revision,origin};
+if(s.inbox.length>=24)return false;s.inbox.push(m);wake(s,m.ready);stats.inputs++;log(s,'field-program-offered',{program,origin});return true;}
 function local(index=0){const a=[...sites.values()];return a[((index%a.length)+a.length)%a.length];}
 function snapshot(){return {time,stats:copy(stats),channels:[...channels.values()].map(copy),sites:[...sites.values()].map(s=>({id:s.id,clock:s.clock,revision:s.revision,dormant:s.dormant,rule:copy(s.rule),meta:s.meta.slice(),metaRevision:s.metaRevision,row:canonical(s.row),links:[...s.links],queued:s.inbox.length,lastEvent:copy(s.lastEvent),memory:s.history.length,head:s.head,events:[...s.events.values()].map(e=>({id:e.id,clock:e.clock,parents:e.parents.slice(),reads:e.reads.slice(),cause:copy(e.cause),row:canonical(e.row),values:e.row.slice(),novel:copy(e.novel||[]),refused:e.refused??null})),available:available(s)})),history:copy(history)};}
 function inscription(index=0,width=24,height=1){
@@ -347,7 +353,7 @@ const events=[...s.events.values()].slice(-height),rows=[],flags=[];
 for(let y=0;y<height;y++){const e=events[Math.max(0,y-(height-events.length))],r=e.row,vals=[],f=[];for(let i=0;i<width;i++){const j=i%r.length;vals.push(r[j]);f.push((e.novel?.[j]?8:0)|(e.refused===j?16:0));}rows.push(vals);flags.push(f);}
 return {id:s.id,clock:s.clock,event:s.head,rows,flags,dormant:s.dormant};
 }
-function projection(index=0,domain='space'){const a=[...sites.values()].filter(s=>classify(s.rule,domain));if(!a.length)return null;const s=a[((index%a.length)+a.length)%a.length];return {id:s.id,clock:s.clock,revision:s.revision,rule:copy(s.rule),row:canonical(s.row),obs:copy(s.lastEvent)};}
+function projection(index=0,domain='space'){const a=[...sites.values()].filter(s=>classify(s.rule,domain));if(!a.length)return null;const s=typeof index==='string'?a.find(s=>s.id===index):a[((index%a.length)+a.length)%a.length];if(!s)return null;return {id:s.id,clock:s.clock,revision:s.revision,rule:copy(s.rule),row:canonical(s.row),obs:copy(s.lastEvent)};}
 function ruleArchive(){return [...sites.values()].flatMap(s=>s.history).filter(e=>validRule(e.before)&&validRule(e.after)).sort((a,b)=>(a.seq??-1)-(b.seq??-1)).slice(-64).map(e=>({before:copy(e.before),after:copy(e.after)}));}
 function checkpoint(){return {version:2,time,serial,uid,rngState,externalRng,rowLength,maxSites,minSites,stats:copy(stats),history:copy(history),channels:[...channels.values()].map(copy),sites:[...sites.values()].map(s=>{const x={...s,links:[...s.links],events:[...s.events],seen:[...s.seen],offered:[...s.offered],lastMismatch:[...s.lastMismatch]};return copy(x);})};}
 function restore(x){
@@ -363,7 +369,7 @@ for(const s of sites.values())for(const id of s.links)if(!channel(s.id,id)||!cha
 for(const k of Object.keys(stats)){if(typeof stats[k]==='number'){if(!num(x.stats?.[k]))fail();stats[k]=x.stats[k];}else{for(const j of Object.keys(stats[k])){if(!num(x.stats?.[k]?.[j]))fail();stats[k][j]=x.stats[k][j];}}}
 time=x.time;serial=x.serial;uid=x.uid;rngState=x.rngState;history.push(...copy(x.history));
 }
-return {advance,offer,snapshot,projection,inscription,ruleArchive,checkpoint};
+return {advance,offer,offerProgram,snapshot,projection,inscription,ruleArchive,checkpoint};
 }
 return Object.freeze({create,apply,validRule,canonical,normalize,frameKey,pattern,value,stepRow,groups,applyContract});
 })();
@@ -372,11 +378,13 @@ const svStateKey=svOpKey+'.state2';
 let svOpArchive=[],svOpState=null,svStorage={restored:false,saved:false,error:null};
 try{const a=JSON.parse(localStorage.getItem(svOpKey)||'[]');if(Array.isArray(a))svOpArchive=a.slice(-64).filter(e=>e&&SV_OPERATIVE.validRule(e.before)&&SV_OPERATIVE.validRule(e.after));}catch(e){svStorage.error=String(e);}
 try{svOpState=JSON.parse(localStorage.getItem(svStateKey)||'null');}catch(e){svStorage.error=String(e);svStorage.invalid=true;}
-let SV_MACHINE;try{SV_MACHINE=SV_OPERATIVE.create({archive:svOpArchive,state:svOpState});svStorage.restored=!!svOpState;}catch(e){svStorage.error=String(e);svStorage.invalid=true;SV_MACHINE=SV_OPERATIVE.create({archive:svOpArchive});}
+const svEcoKey='sv.feld.v2.'+location.pathname+':'+(new URLSearchParams(location.search).get('screen')||'default');
+let svPaired=null;try{const x=JSON.parse(localStorage.getItem(svEcoKey)||'null');if(x?.version===2&&x.core?.version===2)svPaired=x.core;}catch(_){}
+let SV_MACHINE;try{SV_MACHINE=SV_OPERATIVE.create({archive:svOpArchive,state:svPaired||svOpState});svStorage.restored=!!(svPaired||svOpState);}catch(e){svStorage.error=String(e);svStorage.invalid=true;SV_MACHINE=SV_OPERATIVE.create({archive:svOpArchive});}
 function svOpSave(){if(svStorage.invalid)return;try{localStorage.setItem(svStateKey,JSON.stringify(SV_MACHINE.checkpoint()));svStorage.saved=true;svStorage.error=null;}catch(e){svStorage.saved=false;svStorage.error=String(e);}}
 setInterval(svOpSave,30000);addEventListener('pagehide',svOpSave);
 let svOpTime=performance.now();
-setInterval(()=>{const t=performance.now();SV_MACHINE.advance((t-svOpTime)/1000);svOpTime=t;},125);
+setInterval(()=>{const t=performance.now();if(!window.svOperativeHeld?.())SV_MACHINE.advance((t-svOpTime)/1000);svOpTime=t;},125);
 window.svOperativitaet=()=>({...SV_MACHINE.snapshot(),storage:{...svStorage}});
 </script>
 <script>
@@ -570,8 +578,8 @@ const x=P_.b%1, m=.5+.5*Math.sin(P_.m*6.283), sh=Math.sin(x*6.283)*(1-m)*(1-m)+(
 r.ev+=(-.8*r.ev-.5*r.e)*dt+.9*Math.sqrt(dt)*gss(); r.e=Math.max(-1.2,Math.min(1.2,r.e+r.ev*dt));
 if(!D){ this.v={a:0,b:0,c:0,d:0,e:0}; return; }
 if(typeof PULS!=='undefined'&&PULS.live){ const fr=x=>{ x/=6.2832; return x-Math.floor(x); }, x2=fr(PULS.ph[1]), m2=.5+.5*Math.sin(PULS.ph[3]*.37), sh2=Math.sin(x2*6.283)*(1-m2)*(1-m2)+(1-4*Math.abs(x2-.5))*2*m2*(1-m2)+(2*x2-1)*m2*m2;
-this.v={a:D*Math.sin(PULS.ph[0]), b:D*sh2, c:D*PULS.cv, d:D*(.55*Math.sin(PULS.ph[3])+.45*QY.tri[0]), e:D*PULS.chaos}; return; }
-this.v={a:D*Math.sin(P_.a*6.283), b:D*sh, c:D*r.cv, d:D*(.55*Math.sin(P_.d*6.283+1.3)+.45*QY.tri[0]), e:D*r.e}; } };
+this.v={a:D*Math.sin(PULS.ph[0]), b:D*sh2, c:D*PULS.cv, d:D*(.55*Math.sin(PULS.ph[3])+.45*Math.sin(PULS.ph[2]*.5)), e:D*PULS.chaos}; return; }
+this.v={a:D*Math.sin(P_.a*6.283), b:D*sh, c:D*r.cv, d:D*(.55*Math.sin(P_.d*6.283+1.3)+.45*Math.sin(P_.a*6.283*.618)), e:D*r.e}; } };
 const FX={wet:[.42,.5,.55], on(){ return S.dly>0||S.rev>0||S.grn>0; }};
 const DLY=['aus','½ schlag','1 schlag','2 schläge'], REV=['aus','klein','weit','endlos'], GRN=['aus','hauch','wolke','sturm'], LFON=['aus','sanft','mittel','tief'], LFOR=['langsam','mittel','schnell'];
 const LEB=[0,.5,1,1.8], LEBN=['still','minimal','lebendig','unruhig'];
@@ -797,7 +805,7 @@ o=vec4(Wl,A); o1=vec4(Cr,id,clamp(cov,0.,1.),clamp(lite,0.,1.));
 }`;
 const FS_OUT=`#version 300 es
 precision highp float; precision highp int;
-uniform sampler2D uImg, uImg2; uniform vec3 uPaper,uInk,uRamp[5]; uniform float uMat, uGrau, uGrauN, uTo; uniform sampler2D uPal; uniform vec2 uPIA, uRes2; uniform int uPCols; uniform vec4 uPimg; uniform float uGrund, uLamp, uField, uRausch, uEinb, uPl; uniform int uNa, uNi; uniform float uRi, uFlk, uFlG, uBeat; uniform vec4 uRip[8]; uniform sampler2D uFb; uniform int uFbM; uniform float uFbA, uFbB; uniform sampler2D uImp, uImgH; uniform vec4 uHldR, uHld; uniform vec2 uIAh; uniform int uIColsH; uniform mediump sampler2DArray uHist; uniform int uHi; uniform ivec3 uFx; uniform vec3 uWet; uniform float uDlyOff, uBeatG; uniform vec4 uWk, uWk2, uWh; uniform float uBlur, uEdge, uNaF; uniform mediump sampler2DArray uCoA, uCoB; uniform vec4 uCo, uCoP; uniform sampler2D uSnap; uniform float uSnapA, uKw; uniform sampler2D uZg; uniform vec4 uZgP, uZgV, uZgT[3]; uniform sampler2D uRand; uniform vec4 uRP, uRF, uRM; uniform sampler2D uTk; uniform vec4 uTB, uTA; uniform sampler2D uAb; uniform vec4 uAbP;
+uniform sampler2D uImg, uImg2; uniform vec3 uPaper,uInk,uRamp[5]; uniform float uMat, uGrau, uGrauN, uTo; uniform sampler2D uPal; uniform vec2 uPIA, uRes2; uniform int uPCols; uniform vec4 uPimg; uniform float uGrund, uLamp, uField, uRausch, uEinb, uPl; uniform int uNa, uNi; uniform float uRi, uFlk, uFlG, uBeat; uniform vec4 uRip[8]; uniform sampler2D uFb; uniform int uFbM; uniform float uFbA, uFbB; uniform sampler2D uImp, uImgH; uniform vec4 uHldR, uHld; uniform vec2 uIAh; uniform int uIColsH; uniform mediump sampler2DArray uHist; uniform int uHi; uniform ivec3 uFx; uniform vec3 uWet; uniform float uDlyOff, uBeatG; uniform vec4 uWk, uWk2, uWh; uniform float uBlur, uEdge, uNaF; uniform mediump sampler2DArray uGdA; uniform sampler2D uGdM; uniform vec4 uGd; uniform sampler2D uSnap; uniform float uSnapA, uKw; uniform sampler2D uZg; uniform vec4 uZgP, uZgV, uZgT[3]; uniform sampler2D uRand; uniform vec4 uRP, uRF, uRM; uniform sampler2D uTk; uniform vec4 uTB, uTA; uniform sampler2D uAb; uniform vec4 uAbP;
 uniform sampler2D uRelAtlas; uniform vec2 uRelSize; uniform int uRelCols;
 uniform vec4 uRelA,uRelB,uRelPair; uniform vec2 uRelAngles;
 uniform float uNoiseTime,uNoiseGrain; uniform sampler2D uFn; uniform vec4 uFnG; uniform vec2 uFnN;
@@ -963,7 +971,7 @@ a*=1.-clamp(cov,0.,1.)*.25;
 prior=max(vec3(0.),prior*a-vec3(1./255.));
 return max(ink,prior);
 }
-vec3 cocoAt(mediump sampler2DArray T, float l, float px, vec2 p){ return texture(T,vec3(p/uRes2,l)).rgb; }
+vec3 gdAt(mediump sampler2DArray T, float l, vec2 p){ return texture(T,vec3(p/uRes2,l)).rgb; }
 vec2 zgUV(vec2 p, vec2 c, float th){ vec2 d=(p-c)/uZgP.z; d.y=-d.y; float cs=cos(-th), sn=sin(-th); d=vec2(cs*d.x-sn*d.y,sn*d.x+cs*d.y);
 vec2 q=d+vec2(36.2,67.2);
 return q/vec2(72.,168.); }
@@ -999,9 +1007,9 @@ vec4 T2=texelFetch(uImg2,p,0); vec3 Ct=vec3(T2.r); float lite=T2.a; noiseInit(T2
 gHv=holdInk(gl_FragCoord.xy); if(gHv>0.){ nOut=max(nOut,smoothstep(-.10,.10,gHv*.6-noiseAt(uvec2(p),uNoiseTime*.7,577u,true))*uRausch); gF+=gHv*(smoothNoise(uvec2(p),.12,319u)-.5)*.015; }
 if(uFx.x+uFx.y+uFx.z>0) Wt=fx(Wt);
 if(uFbM>0) Wt=feedback(Wt,T2.b,T2.g);
-if(uCoP.z>0.){ vec2 q=gl_FragCoord.xy;
-Wt=mix(Wt,cocoAt(uCoA,uCo.x,uCoP.x,q),uCo.z*relWet);
-if(uCoP.z>1.) Wt=mix(Wt,cocoAt(uCoB,uCo.y,uCoP.y,q),uCo.w*relWet);
+if(uGd.z+uGd.w>0.){ vec2 q=gl_FragCoord.xy, mk=texture(uGdM,((q-uFnG.xy)/max(1.,uFnG.z))/uFnN).rg;
+if(mk.r*uGd.z>0.) Wt=mix(Wt,gdAt(uGdA,uGd.x,q),min(.85,mk.r*uGd.z)*relWet);
+if(mk.g*uGd.w>0.) Wt=mix(Wt,gdAt(uGdA,uGd.y,q),min(.85,mk.g*uGd.w)*relWet);
 }
 oInk=vec4(clamp(Wt,0.,1.),1.);
 Wt=max(Wt,vec3(uLamp*uPl));
@@ -1114,11 +1122,6 @@ const FS_ERO=`#version 300 es
 precision highp float; precision highp int; uniform int uF; uniform float uP; out vec4 o;
 void main(){ uvec2 q=uvec2(gl_FragCoord.xy); uint v=q.x*1973u+q.y*9277u+uint(uF)*26699u; v^=v>>16; v*=0x7feb352du; v^=v>>15; v*=0x846ca68bu; v^=v>>16;
 float r=float(v&0xffffu)/65535.; o=vec4(step(r,uP)*2./255.,step(r,uP*.36)*2./255.,0,0); }`;   // drawn light dissolves grain by grain: about four minutes
-const FS_COCO=`#version 300 es
-precision highp float; precision highp int; uniform sampler2D uIn, uOld; uniform mediump sampler2DArray uX; uniform float uXl, uKz, uFbk, uQ; out vec4 o;
-void main(){ ivec2 p=ivec2(gl_FragCoord.xy); vec3 ci=texelFetch(uIn,p,0).rgb, old=texelFetch(uOld,p,0).rgb;
-if(uKz>0.) ci=mix(ci,texelFetch(uX,ivec3(p,int(uXl)),0).rgb,uKz);
-vec3 c=mix(ci,max(vec3(0.),old-vec3(1./max(uQ,1.))),uFbk); o=vec4(floor(clamp(c,0.,1.)*uQ+.5)/uQ,1); }`;
 const VST=`#version 300 es
 layout(location=0) in vec4 aI; layout(location=1) in vec4 aJ; uniform vec2 uRes; uniform vec4 uRM; out vec2 vA; out float vAl; flat out int vCh;
 void main(){ vec2 c=vec2(float(gl_VertexID&1),float(gl_VertexID>>1)); float s=aI.z/uRM.y, w=aJ.z-aJ.y;
@@ -1142,7 +1145,7 @@ float L=mix(24.,4.,uKon), y0=max(Y(c),.02), yq=floor(y0*L+.5)/L; vec3 flat_=c*(y
 c=mix(c,flat_,uKon*.7); vec3 ink=uGa>0.?uG0:vec3(.22,.26,.33); c=mix(c,ink,line*min(1.,uKon*1.3)); }
 if(uGa>0.){ float y=Y(c); vec3 g=y<.5?mix(uG0,uG1,y*2.):mix(uG1,uG2,y*2.-1.); c=mix(c,g,uGa); }
 o=vec4(c,1); }`;
-const PL=prog(FS_LIGHT), PO=prog(FS_OUT), PK=progK(), PE=prog(FS_ERO), PC=prog(FS_COCO), PT=progT(), PG=prog(FS_GRADE);
+const PL=prog(FS_LIGHT), PO=prog(FS_OUT), PK=progK(), PE=prog(FS_ERO), PT=progT(), PG=prog(FS_GRADE);
 const GPAL=[null,{n:'graphit',c:[[38,40,44],[128,130,134],[238,238,236]]},{n:'tinte',c:[[12,20,46],[70,88,130],[228,232,240]]},{n:'kobaltlicht',c:[[4,14,52],[38,88,198],[206,232,255]]},
 {n:'asche',c:[[30,28,26],[122,114,106],[234,228,218]]},{n:'negativ',c:[[244,247,250],[118,134,160],[8,12,24]]}];
 const GPALN=['bleistift',...GPAL.slice(1).map(p=>p.n)];
@@ -1206,12 +1209,16 @@ gl.bindFramebuffer(gl.READ_FRAMEBUFFER,FB[0].fb); gl.readBuffer(gl.COLOR_ATTACHM
 for(let i=0;i<steps;i++){ HI.slot=(HI.slot+1)%16; gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,HI.fbs[HI.slot]);
 gl.blitFramebuffer(0,0,W,H,0,0,HI.w,HI.h,gl.COLOR_BUFFER_BIT,gl.LINEAR); }
 gl.bindFramebuffer(gl.FRAMEBUFFER,null); }
-/* ---------- cocoquantus: two loops of images and a pentagon of five oscillators that pull on each other ---------- */
-const CN=32;
-const COCO={made:false,w:0,h:0,inT:null,oldT:null,
-c:[{tex:null,fbs:[],w:0,r:CN/2,acc:0,rate:6,spd:1,dir:1,rec:true,fbk:.55,mix:.4,sq:0,ll:CN},
-{tex:null,fbs:[],w:0,r:CN/2,acc:0,rate:2.5,spd:1,dir:1,rec:true,fbk:.7,mix:.32,sq:0,ll:CN}]};
-S.kon=.5; S.farb=0; S.blur=0; S.edge=0; S.naF=0; S.swell=true; S.hof=.5; S.kw=1; S.coco=0; S.qc=.35; S.still=false; S.rollz=false; S.acc=0;
+/* ---------- gedächtnis: the image keeps what the field archives, and shows it where the field reads its past again ----------
+after the principles of ciat-lonbarde's instrument building — not after any of its instruments:
+· no clock of its own: a frame is kept only when the field archives a moment. only differences are kept (economy of material).
+· every kept frame is bound to the archive entry of its moment: the image memory is how the archive looks.
+· it is not played. when the field reads a past again (wiederlesen) or grounds an organisation in its first appearance
+(rückgründung), the image of that past appears — only in the cells that are being read, only as long as the reading lasts.
+· sandrode (every node is input and output): what it shows is read in turn — how much past is visible feeds the mediation of the signs. */
+const GDN=16;
+const GD={made:false,w:0,h:0,tex:null,fbs:[],inT:null,ref:new Array(GDN).fill(-1),next:0,pending:null,show:[],mask:null,mbuf:null,mn:0,env:0,lt:0};
+S.kon=.5; S.farb=0; S.blur=0; S.edge=0; S.naF=0; S.swell=true; S.hof=.5; S.kw=1; S.gd=1; S.still=false; S.acc=0;
 const WK={pos:.3,size:64,dens:.45,tex:.4,pitch:1,spread:.35,freeze:false,hand:0,hx:0,hy:0};
 const WKP=[null,{size:40,dens:.3,tex:.2,spread:.15},{size:72,dens:.5,tex:.45,spread:.35},{size:110,dens:.8,tex:.7,spread:.9}];
 function wkStep(i){ S.grn=i; if(WKP[i]) Object.assign(WK,WKP[i]); flash('wolken '+GRN[i]); }
@@ -1219,28 +1226,17 @@ const handAmt=()=>Math.max(WK.hand,ZG.sw?ZG.sw.k*.7:0);
 function wkUniforms(){ const d=Math.min(1,WK.dens+EF.v[2]*.8), pos=EF.v[2]>.02&&EF.wpos!=null?EF.wpos:WK.pos, sz=WK.size*(EF.v[2]>.02?1+EF.wsz:1);
 gl.uniform4f(PO.u.uWk,pos,Math.max(12,sz)*W/1200+8,d,WK.tex); gl.uniform4f(PO.u.uWk2,WK.pitch,WK.spread,WK.hd,0);
 const zk=ZG.sw?ZG.sw.k:0, onZ=!WK.hand&&zk>.02;
-gl.uniform4f(PO.u.uWh,onZ?ZG.x*dpr():WK.hx,onZ?H-ZG.y*dpr():WK.hy,Math.min(W,H)*((WK.hand?WK.hr:.18)+zk*.12),handAmt()); } S.qall=false; S.kz=0; S.crush=.25;
-function cocoNoise(T){ const n=COCO.w*COCO.h, d=new Uint8Array(n*4*CN); for(let i=0;i<n*CN;i++) d[i*4+3]=255;
-gl.bindTexture(gl.TEXTURE_2D_ARRAY,T); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,0,COCO.w,COCO.h,CN,gl.RGBA,gl.UNSIGNED_BYTE,d); }
-function cocoMake(){ COCO.w=Math.max(1,Math.round(W/4)); COCO.h=Math.max(1,Math.round(H/4));
-COCO.c.forEach(c=>{ if(c.tex) gl.deleteTexture(c.tex); c.fbs.forEach(f=>gl.deleteFramebuffer(f));
-c.tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,c.tex); gl.texStorage3D(gl.TEXTURE_2D_ARRAY,1,gl.RGBA8,COCO.w,COCO.h,CN);
+gl.uniform4f(PO.u.uWh,onZ?ZG.x*dpr():WK.hx,onZ?H-ZG.y*dpr():WK.hy,Math.min(W,H)*((WK.hand?WK.hr:.18)+zk*.12),handAmt()); } S.crush=.25;
+function gdMake(){ GD.w=Math.max(1,Math.round(W/4)); GD.h=Math.max(1,Math.round(H/4));
+if(GD.tex) gl.deleteTexture(GD.tex); GD.fbs.forEach(f=>gl.deleteFramebuffer(f));
+GD.tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY,GD.tex); gl.texStorage3D(gl.TEXTURE_2D_ARRAY,1,gl.RGBA8,GD.w,GD.h,GDN);
 for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D_ARRAY,k,gl.LINEAR);
-for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D_ARRAY,k,gl.REPEAT);
-c.fbs=[...Array(CN)].map((_,i)=>{ const f=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,c.tex,0,i); return f; });
-cocoNoise(c.tex); });
-disposeTarget(COCO.inT); disposeTarget(COCO.oldT); COCO.inT=target(COCO.w,COCO.h,false); COCO.oldT=target(COCO.w,COCO.h,false);
-gl.bindFramebuffer(gl.FRAMEBUFFER,null); COCO.made=true; }
-function cocoReNoise(){ if(COCO.made) COCO.c.forEach(c=>cocoNoise(c.tex)); flash('schleifen geleert'); }
-const QC=()=>Math.max(S.qc,EF.v[9]), cocoN=()=>Math.max(S.coco,EF.v[1]>.02?2:EF.v[0]>.02?1:0);
-const QY={ph:[0,.2,.4,.6,.8],r:[1,1.37,1.81,2.33,2.97],f0:.15,tri:[0,0,0,0,0],sq:[0,0,0,0,0],lum:.5,mot:0,prev:null,fol:0,fbo:null};
-function qyTick(dt){ const c=QC(), img=1+c*(QY.mot*4-.15);
-for(let i=0;i<5;i++){ const a=QY.tri[(i+1)%5], b=QY.tri[(i+4)%5];
-const bend=Math.max(.05,1+c*(.95*a-.6*b+(QY.lum-.5)*.8));
-QY.ph[i]=(QY.ph[i]+dt*QY.f0*(EF.v[9]>.02?EF.tune:1)*QY.r[i]*bend*img)%1; }
-for(let i=0;i<5;i++){ const f=QY.ph[i], sq=f<.5?1:0; QY.tri[i]=1-4*Math.abs(f-.5); if(sq&&!QY.sq[i]) rollz(i,now()); QY.sq[i]=sq; } }
-const QM={r:1,f:1,fb:0,l:1};
-/* murmeln: chance as material. a clock (from the beat or from the pentagon) throws marbles; each throw decides between a sign and a kenogram (bias),
+for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D_ARRAY,k,gl.CLAMP_TO_EDGE);
+GD.fbs=[...Array(GDN)].map((_,i)=>{ const f=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,GD.tex,0,i); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT); return f; });
+disposeTarget(GD.inT); GD.inT=target(GD.w,GD.h,false); gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+GD.ref.fill(-1); GD.show.length=0; GD.made=true; }
+function gdClear(){ if(GD.made) gdMake(); flash('gedächtnis geleert'); }
+/* murmeln: chance as material. a clock (from the beat, or from the field: each reading of its code) throws marbles; each throw decides between a sign and a kenogram (bias),
 and draws where, which, how big (spread: gathered ↔ to the edges, steps: free ↔ on a grid). déjà vu: how often it repeats what it threw before —
 at the far end the throws close into a loop of a chosen length: a phrase the foreign thing keeps saying. */
 const MB={on:false,src:0,rate:.5,jit:.15,bias:.55,dv:0,len:8,spread:.5,steps:0,dur:.5,buf:[],i:0,next:0};
@@ -1264,53 +1260,33 @@ if(!mbOn()||MB.src!==0){ MB.next=t; return; }
 if(t>=MB.next){ const div=[4,2,1,.5,.25][Math.min(4,Math.floor(MB.rate*5))], per=60/bpm()*div;
 MB.next=Math.max(t,MB.next)+per*Math.max(.15,1+(Math.random()-.5)*2*MB.jit); mbFire(t); } }
 function mbLock(){ if(MB.dv>=.99){ MB.dv=MB.dvPrev??.3; flash('déjà vu '+Math.round(MB.dv*100)); } else { MB.dvPrev=MB.dv; MB.dv=1; flash('déjà vu fest: die würfe kreisen'); } }
-function rollz(i,t){ if(i===0&&mbOn()&&MB.src===1) mbFire(t);
-if(!S.rollz) return;
-if(i===0&&!(mbOn()&&MB.src===1)){ const vs=voices.filter(v=>v.tr==null&&!v.typed); if(vs.length){ RIP.push({v:vs[Math.floor(Math.random()*vs.length)],t0:t,s:1.1}); if(RIP.length>8) RIP.shift(); } }
-else if(i===1&&Math.random()<.5+QC()*.5) KM.next=Math.min(KM.next,t);
-else if(i===2) S.acc=1;
-else if(i===3&&S.swell&&ZG.on&&ZG.sw.tgt<=1&&Math.random()<.25) zgSwell(t,1.7+Math.random()*1.2); }
-function qyAll(){ const c=Math.max(S.qall?QC():0,EF.v[9]), T=QY.tri; QM.r=1+.6*c*T[3]; QM.f=Math.max(0,1+c*T[4]); QM.fb=.09*c*T[2]; QM.l=Math.max(0,1+.8*c*T[0]); }
-function cocoTick(t,dt){ qyTick(dt); qyAll(); mbTick(t,dt); if(!cocoN()) return; if(!COCO.made) cocoMake();
-COCO.c.forEach((c,i)=>{ const T=QY.tri, sq=QY.sq[3+i];
-c.eff=c.rate*Math.pow(2,QC()*1.3*T[i]);
-if(sq&&!c.sq&&Math.random()<QC()*.8){ if(i===0) c.dir*=-1; else c.r=Math.random()*CN; }
-c.sq=sq;
-if(i>=cocoN()){ c.acc=0; return; }
-const ll=Math.max(2,Math.round(c.ll)); c.r=((c.r+dt*c.eff*c.spd*c.dir)%ll+ll)%ll; if(EF.sc[i]!=null&&EF.v[i]>.02) c.r=((EF.sc[i]%ll)+ll)%ll; c.acc=Math.min(2,c.acc+dt*c.eff); }); }
-function cocoWrite(){ if(!cocoN()||!COCO.made) return; let any=false;
-COCO.c.forEach((c,i)=>{ if(i>=cocoN()) return; let k=0;
-while(c.acc>=1&&k<2){ c.acc-=1; k++; if(!c.rec) continue; c.w=(c.w+1)%Math.max(2,Math.round(c.ll)); any=true;
-if(k===1){ gl.bindFramebuffer(gl.READ_FRAMEBUFFER,INK_FRAME.fb); gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,COCO.inT.fb);
-gl.blitFramebuffer(0,0,W,H,0,0,COCO.w,COCO.h,gl.COLOR_BUFFER_BIT,gl.LINEAR); }
-gl.bindFramebuffer(gl.READ_FRAMEBUFFER,c.fbs[c.w]); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,COCO.oldT.fb);
-gl.blitFramebuffer(0,0,COCO.w,COCO.h,0,0,COCO.w,COCO.h,gl.COLOR_BUFFER_BIT,gl.NEAREST);
-gl.useProgram(PC.p); gl.bindVertexArray(fsVAO); gl.disable(gl.BLEND);
-gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,COCO.inT.t); gl.uniform1i(PC.u.uIn,0);
-gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,COCO.oldT.t); gl.uniform1i(PC.u.uOld,1);
-const o=COCO.c[1-i]; gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D_ARRAY,o.tex); gl.uniform1i(PC.u.uX,10);
-gl.uniform1f(PC.u.uXl,Math.floor(o.r)); gl.uniform1f(PC.u.uKz,i===1?S.kz:S.kz*.4);
-gl.uniform1f(PC.u.uFbk,Math.min(.97,c.fbk*(1+.25*QC()*QY.tri[2]))); gl.uniform1f(PC.u.uQ,Math.round(48-S.crush*42));
-gl.bindFramebuffer(gl.FRAMEBUFFER,c.fbs[c.w]); gl.viewport(0,0,COCO.w,COCO.h); gl.drawArrays(gl.TRIANGLES,0,3); } });
+function gdSnap(E){ if(S.gd&&E) GD.pending=E.id; }
+function gdWrite(){ if(GD.pending==null||!INK_FRAME) return; if(!GD.made) gdMake();
+const L=GD.next; GD.next=(L+1)%GDN; GD.ref[L]=GD.pending; GD.pending=null;
+gl.bindFramebuffer(gl.READ_FRAMEBUFFER,INK_FRAME.fb); gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,GD.inT.fb);
+gl.blitFramebuffer(0,0,W,H,0,0,GD.w,GD.h,gl.COLOR_BUFFER_BIT,gl.LINEAR);
+gl.bindFramebuffer(gl.READ_FRAMEBUFFER,GD.inT.fb); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,GD.fbs[L]);
+gl.blitFramebuffer(0,0,GD.w,GD.h,0,0,GD.w,GD.h,gl.COLOR_BUFFER_BIT,gl.NEAREST);
 gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.viewport(0,0,W,H); }
-function cocoUniforms(){ const on=cocoN()&&COCO.made;
-gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D_ARRAY,on?COCO.c[0].tex:HI.tex); gl.uniform1i(PO.u.uCoA,10);
-gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D_ARRAY,on?COCO.c[1].tex:HI.tex); gl.uniform1i(PO.u.uCoB,11);
-if(!on){ gl.uniform4f(PO.u.uCoP,0,0,0,0); return; }
-const A=COCO.c[0], B=COCO.c[1], px=c=>1;
-gl.uniform4f(PO.u.uCo,Math.floor(A.r),Math.floor(B.r),Math.min(.95,A.mix*(1+.5*QC()*QY.tri[2])+EF.v[0]*.6),Math.min(.95,B.mix*(1-.5*QC()*QY.tri[2])+EF.v[1]*.6));
-gl.uniform4f(PO.u.uCoP,px(A),px(B),cocoN(),0); }
-function follow(){ const pn=performance.now();
-if(QY.fence){ const st=gl.clientWaitSync(QY.fence,0,0); if(st===gl.TIMEOUT_EXPIRED) return; gl.deleteSync(QY.fence); QY.fence=null;
-const d=new Uint8Array(256); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,QY.pbo); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER,0,d); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null); followRead(d); }
-if(pn-QY.fol<250) return; QY.fol=pn;
-if(!QY.fbo){ QY.fbo=target(8,8,false); QY.pbo=gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,QY.pbo); gl.bufferData(gl.PIXEL_PACK_BUFFER,256,gl.STREAM_READ); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null); }
-gl.bindFramebuffer(gl.READ_FRAMEBUFFER,INK_FRAME.fb); gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,QY.fbo.fb); gl.blitFramebuffer(0,0,W,H,0,0,8,8,gl.COLOR_BUFFER_BIT,gl.LINEAR);
-gl.bindFramebuffer(gl.FRAMEBUFFER,QY.fbo.fb); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,QY.pbo); gl.readPixels(0,0,8,8,gl.RGBA,gl.UNSIGNED_BYTE,0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null);
-gl.bindFramebuffer(gl.FRAMEBUFFER,null); QY.fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0); }
-function followRead(d){
-let L=0,M=0; for(let i=0;i<64;i++){ const y=(d[i*4]+d[i*4+1]+d[i*4+2])/765; L+=y; if(QY.prev) M+=Math.abs(y-QY.prev[i]); (QY.prev||(QY.prev=new Float32Array(64)))[i]=y; }
-QY.lum=L/64; QY.mot=QY.mot*.5+(M/64)*.5; QY.readAt=now(); }
+function gdLayerOf(id){ let best=-1, bd=1e9; for(let k=0;k<GDN;k++){ const r=GD.ref[k]; if(r<0||r>id) continue; if(id-r<bd){ bd=id-r; best=k; } } return best; }
+function gdShow(id,cells,t){ if(!S.gd||!GD.made||!cells||!cells.length) return; const L=gdLayerOf(id); if(L<0) return;
+if(GD.show.length>=2) GD.show.shift(); GD.show.push({L,cells:cells.slice(0,200),t0:t,dur:4.5+Math.min(4,cells.length*.12)}); }
+function gdUniforms(t){ const s=FELD.s, C=s?s.cols:1, R=s?s.rows:1, n=C*R;
+if(!GD.mbuf||GD.mn!==n){ GD.mbuf=new Uint8Array(n*4); GD.mn=n; GD.malloc=false; }
+GD.show=GD.show.filter(z=>t-z.t0<z.dur);
+const env=z=>{ const a=t-z.t0; return Math.max(0,Math.min(1,a/1.4)*Math.min(1,(z.dur-a)/2.2)); };
+const e=[0,0], L=[0,0], pad=Math.max(EF.v[0],EF.v[1]); GD.mbuf.fill(0);
+if(s) GD.show.forEach((z,k)=>{ e[k]=env(z); L[k]=z.L; for(const i of z.cells){ if(i<0||i>=n) continue; const x=i%C, y=i/C|0; GD.mbuf[((R-1-y)*C+x)*4+k]=255; } });
+if(pad>.02&&GD.made){ L[0]=EF.v[1]>.02&&EF.sc[1]!=null?((Math.round(EF.sc[1])%GDN)+GDN)%GDN:(GD.next-1+GDN)%GDN; e[0]=pad; for(let o=0;o<n*4;o+=4) GD.mbuf[o]=255; }
+GD.env=Math.max(e[0],e[1]);
+gl.activeTexture(gl.TEXTURE11);
+if(!GD.mask){ GD.mask=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,GD.mask); for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR); for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE); }
+gl.bindTexture(gl.TEXTURE_2D,GD.mask);
+if(!GD.malloc||GD.mc!==C||GD.mr!==R){ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,C,R,0,gl.RGBA,gl.UNSIGNED_BYTE,GD.mbuf); GD.malloc=true; GD.mc=C; GD.mr=R; }
+else if(GD.env>0||GD.was) gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,C,R,gl.RGBA,gl.UNSIGNED_BYTE,GD.mbuf);
+GD.was=GD.env>0; gl.uniform1i(PO.u.uGdM,11);
+gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D_ARRAY,GD.made?GD.tex:HI.tex); gl.uniform1i(PO.u.uGdA,10);
+gl.uniform4f(PO.u.uGd,L[0],L[1],GD.made?e[0]:0,GD.made?e[1]:0); }
 /* ---------- standbild und überlagerung (re-entry) ---------- */
 const SNAP={tex:null,list:[],cur:-1,up:-1,on:false,a:0,req:false};
 const SAVE={dir:null,asked:false,n:0};
@@ -1343,7 +1319,7 @@ function renderScale(){ return Math.max(.5,Math.min(window.devicePixelRatio||1, 
 function resize(){
 const dpr=renderScale();
 const w=Math.max(1,Math.round(innerWidth*dpr)), h=Math.max(1,Math.round(innerHeight*dpr));
-if(w===W&&h===H) return; gl.bindFramebuffer(gl.FRAMEBUFFER,null); FB.forEach(disposeTarget); OFB.forEach(disposeTarget); disposeTarget(KFB); disposeTarget(IMPF); W=cv.width=w; H=cv.height=h; cv.style.width=(w/dpr)+'px'; cv.style.height=(h/dpr)+'px'; FB=[target(W,H,true),target(W,H,true)]; FB.forEach(f=>linearInk(f.t)); KFB=target(W,H,false); OFB=[ofbTarget(W,H),ofbTarget(W,H)]; histMake(); if(COCO.made) cocoMake(); IMPF=target(W,H,false); gl.bindFramebuffer(gl.FRAMEBUFFER,IMPF.fb); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+if(w===W&&h===H) return; gl.bindFramebuffer(gl.FRAMEBUFFER,null); FB.forEach(disposeTarget); OFB.forEach(disposeTarget); disposeTarget(KFB); disposeTarget(IMPF); W=cv.width=w; H=cv.height=h; cv.style.width=(w/dpr)+'px'; cv.style.height=(h/dpr)+'px'; FB=[target(W,H,true),target(W,H,true)]; FB.forEach(f=>linearInk(f.t)); KFB=target(W,H,false); OFB=[ofbTarget(W,H),ofbTarget(W,H)]; histMake(); if(GD.made) gdMake(); IMPF=target(W,H,false); gl.bindFramebuffer(gl.FRAMEBUFFER,IMPF.fb); gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER,null);
 }
 /* ---------- atlas ---------- */
 const atlasTex=gl.createTexture(); let img=null;
@@ -1572,7 +1548,7 @@ if(a&&b){p.a=a;p.b=b;p.operator=a;p.operand=b;p.role=p.r=0;p.work=0;p.overlap=gl
 if(active&&p.a&&p.a.tr==null&&p.b.tr==null){
 const retained=p.overlap[p.role?0:1], presence=Math.min(glyphPresence(p.a,t),glyphPresence(p.b,t));
 const removed=(1-retained)*presence*p.blend, m=mediationAt(t);
-const memory=now()- (QY.readAt??-Infinity)<1?Math.min(1,QY.lum*2+QY.mot):0;
+const memory=GD.env;
 p.work+=removed*dt*(.75+.5*m.a+.25*m.d+.25*memory);
 const threshold=.18+.36*(1-tempo);
 if(p.work>=threshold&&Math.abs(p.role-p.r)<.08){
@@ -1679,7 +1655,7 @@ pulls the vertical strip on that column — form pulls both ways, code pulls alo
 · an organisation sends its painting into the strip nearest to it — the same organisation (up to renaming) always has the same painting.
 · a new locus starts the strip of the other direction where it was founded.
 frames that leave come back at the other end with the next painting from a shuffled bag: no painting twice, none side by side.
-without the field the strips are pulled by the fourses of the setting. */
+without the field the strips are pulled by the oscillators of the patch. */
 const FILM={S:[null,null],bag:[],next:[0,5]};
 function filmImg(prev){ if(!FILM.bag.length) FILM.bag=[...Array(IMETA.n).keys()].sort(()=>Math.random()-.5);
 let k=FILM.bag.findIndex(x=>x!==prev); if(k<0) k=0; return FILM.bag.splice(k,1)[0]; }
@@ -2137,18 +2113,92 @@ loci that have become the same merge. territories breathe with accepted and reje
 the only clock from outside is the wearing of the material (the classical rest: the device's time).
 · re-entry: no place applies its operation to its own result in the same role; a result returns only through the other places.
 · retrograde: U confirms what the past (archive, lag k) confirms — trans(CA(t−k), CA(t)) — and it rewrites the past:
-a configuration that returns is re-read with the code that holds now and overwritten (wiederlesen);
+a configuration that returns is re-read with the code that holds now (wiederlesen);
 an organisation writes its form into the place of its first appearance (rückgründung); worn inscriptions go to the edge (freigabe).
-the archive is the ground of the picture (space-time bands); one sees the past change.
+neither erases the past: both form branches beside it — several pasts stand next to each other, and the present reads the newest.
+the archive is the ground of the picture (space-time bands); one sees the past change where it is read again.
 · organisation: a local configuration (up to renaming and shift) that persists, exchanges its material, and is produced by at least two places.
 organisations appear as the big signs. the layers of sv are views of this one process. */
 const FP=['F','I','C','U'], FBIT={F:1,I:2,C:4,U:8}, F_K=8192, F_READ=[1,0,3,2,3];
 const FELD={on:true,a:0,s:null,silent:false,key:'',x0:0,y0:0,cs:0,ghosts:[],log:[],flog:[],scan:0,lastVoice:0,flowH:null,flowV:null};
+/* ---------- operative ökologie: no locus keeps its role by nature, no reading is fixed ----------
+· every locus carries a typed rule (a frame of three ports: shifts in space, paths into the archive, relations to other cells),
+a reading (which pattern it takes as which choice) and a role. the roles begin as the four places, but they are exchanged:
+two loci of different roles that keep colliding over the same cells exchange their roles (umtausch: the exchange relation).
+· a code locus refused twice on the same pattern revises its reading (lesart).
+· every cell holds a contract: transjunction (the default: a third value), behalten (what stands stays), geschlossen
+(after its third value one place owns the cell for a while). conflicts move a contract on; acceptance and time reopen it.
+· relations: a locus that finds the same value at two distant cells binds them; the code then reads across that relation.
+the umsetzung bends the code toward the past: a port can come to read the archive instead of the neighbour (zeit).
+· field and core (SV_OPERATIVE) offer each other rules, and each must accept: the core is not a second system beside the field.
+· the household (how plastic, how permeable, how retentive) is no set of knobs: it follows the climate. */
+const ECO={level:[.5,.5,.5,.5,.5,.55,.5,1]};
+function ecoHaushalt(){ const k=S.ein?EIN.klima:0, L=ECO.level; L[0]=.5+k*.5; L[1]=.5-k*.6; L[2]=.5+k*.6; L[4]=.5+k*.3; L[5]=.55+k*.6; }
+const ecClamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const ecH=(a,b)=>(Math.imul(a+1,2654435761)^Math.imul(b+1,1597334677))>>>0;
+const RING={F:'C',C:'I',I:'U',U:'F'};
+function ecRule(table=F_READ){ const p=[[1,3],[1,2,3],[0,1,3],[0,1,3],[0,1,2,3]]; return SV_OPERATIVE.normalize({domain:'space',table:table.map((v,i)=>p[i].includes(v)?v:i===1&&v===0?1:3),schema:7}); }
+function ecRecord(s,kind,data={}){ const e={id:++s.eid,time:s.T,kind,...data}; s.journal.push(e); s.counts[kind]=(s.counts[kind]||0)+1; if(s.journal.length>384) s.journal.shift(); return e; }
+function ecAttach(s,l){ if(l.uid) return l; l.uid=++s.lid; l.clock=0; l.rev=0; l.activity=0; l.read=F_READ.slice(); l.lastExchange=0; l.core=null; l.spec=ecRule(l.rule||F_READ); l.rule=l.spec.table.slice(); l.role=l.p; l.lastRole=-100; l.readRefusals=[0,0,0,0,0]; l.rot=0;
+l.dirs??=3; l.fw??=1; l.bel??={}; l.big??={}; l.dens??=.35; l.ord??=l.uid%4; l.life??=28; l.lag??=3; l.reread??=-9; return l; }
+function ecChange(s,l,program,origin){ const r=SV_OPERATIVE.apply(program,l.spec); if(!r||!ecFrameAvailable(s,r)||JSON.stringify(r)===JSON.stringify(l.spec)) return false;
+l.spec=r; l.rule=r.table.slice(); l.rev++; ecRecord(s,'regel',{locus:l.uid,origin,program,table:l.rule.slice()}); return true; }
+function ecHistory(s,path,root=null){ if(!path.length) return root||{v:s.v};
+const all=s.arch.concat(s.branches), find=id=>all.find(e=>e.id===id); let e=root;
+for(const bit of path){ if(!e) e=bit===0?s.arch.at(-1):s.branches.at(-1); else e=find(bit===0?e.parent:e.secondary); if(!e) return null; }
+return e; }
+function ecFrameAvailable(s,r,root=null){ return r.frame.every(p=>ecHistory(s,p.path,root)); }
+function ecWindow(s,l,i,vals=s.v,root=null){ const n=s.v.length, x=i%s.cols, y=i/s.cols|0;
+return l.spec.frame.map(p=>{ const a=p.edges.find(e=>e[0]===i), j=a?a[1]:fI(s,x+p.shift,y), e=p.path.length?ecHistory(s,p.path,root):{v:vals}; return !e?undefined:j<0||j>=n?-1:e.v[j]; }); }
+function ecRead(s,l,i,vals=s.v,root=null){ const w=ecWindow(s,l,i,vals,root); if(w.some(v=>v===undefined)) return {w,v:vals[i],unresolved:true}; if(w.every(v=>v<0)) return {w,v:-1};
+const g=SV_OPERATIVE.pattern(...w), ch=l.spec.table[g]; return {w,g,ch,v:ch===3?fFresh(s,w.filter(v=>v>=0)):w[ch]}; }
+function ecBranch(s,E,v,kind,origin){ const b={id:++s.snapN,parent:E.id,secondary:s.branches.at(-1)?.id??null,T:s.T,v:Int16Array.from(v),md:-1,kind,origin}; s.branches.push(b); if(s.branches.length>32) s.branches.shift(); ecRecord(s,kind,{parent:E.id,branch:b.id,origin}); return b; }
+function ecMemory(s,l){ const A=s.arch, E=A.length>l.lag?A[A.length-1-l.lag]:null; if(!E) return null; let b=null; for(const x of s.branches) if(x.parent===E.id&&(!b||x.id>b.id)) b=x; return b||E; }
+function ecCodeAt(s,i){ const ls=FP.map(p=>fLoc(s,p,i)).filter(l=>l&&l.role==='C'); return ls.find(l=>l.p==='C')||ls[0]||fLoc(s,'C',i); }
+function ecPolicy(s,i){ return s.contracts[i]||(s.contracts[i]={mode:0,rev:0,score:0,open:true,conflicts:0,owner:null,closedT:0}); }
+function ecExchangeRole(s,a,b,cell){ if(!a||!b||a===b||a.role===b.role||s.T-a.lastRole<20||s.T-b.lastRole<20||ECO.level[5]<.25) return false;
+const before=[a.role,b.role]; [a.role,b.role]=[b.role,a.role]; a.lastRole=b.lastRole=s.T; a.rev++; b.rev++; a.last=b.last='';
+ecRecord(s,'umtausch-rollen',{cell,loci:[a.uid,b.uid],before,after:[a.role,b.role]}); fEvent(s,'umtausch',cell,''); return true; }
+function ecConflict(s,i,os){ const distinct=[...new Map(os.map(o=>[o.l.uid,o.l])).values()];
+for(const l of distinct){ if(l.role!=='C') continue; const w=ecWindow(s,l,i); if(w.some(v=>v===undefined)||w.every(v=>v<0)) continue; const g=SV_OPERATIVE.pattern(...w); l.readRefusals[g]++;
+l.readRefusals[g]--; ecRevise(s,l,g,i); }
+for(let a=0;a<distinct.length;a++) for(let b=a+1;b<distinct.length;b++){ const x=distinct[a], y=distinct[b]; if(x.role===y.role) continue; const id=x.uid<y.uid?x.uid+':'+y.uid:y.uid+':'+x.uid;
+if(!s.pairs[id]){ const ks=Object.keys(s.pairs); if(ks.length>=128) delete s.pairs[ks[0]]; }
+const h=s.pairs[id]||(s.pairs[id]={count:0,last:-100}); h.count++; if(h.count>=2&&s.T-h.last>25&&ecExchangeRole(s,x,y,i)){ h.count=0; h.last=s.T; } } }
+function ecLocus(s,uid){ for(const p of FP) for(const l of s.loci[p]) if(l.uid===uid) return l; return null; }
+function ecRevise(s,l,g,i){ l.readRefusals[g]++; if(l.readRefusals[g]<2||ECO.level[5]<=.2) return; l.readRefusals[g]=0;
+const old=l.read[g], possible=[0,1,2,3].filter(v=>v!==old&&[0,1,2,3,4].some(slot=>SV_OPERATIVE.apply([{kind:'substitute',slot,value:v}],l.spec)));
+if(possible.length){ l.read[g]=possible[(l.clock+g)%possible.length]; l.rev++; ecRecord(s,'lesart',{locus:l.uid,cell:i,slot:g,before:old,after:l.read[g]}); } }
+function ecDispute(s,i,m,o){ const prev=m.by?ecLocus(s,m.by):null, l=o.l; if(!prev||!l||prev===l) return;
+if(prev.role==='C'&&m.g!=null) ecRevise(s,prev,m.g,i);
+if(prev.role===l.role) return; const id=prev.uid<l.uid?prev.uid+':'+l.uid:l.uid+':'+prev.uid;
+if(!s.pairs[id]){ const ks=Object.keys(s.pairs); if(ks.length>=128) delete s.pairs[ks[0]]; }
+const h=s.pairs[id]||(s.pairs[id]={count:0,last:-100}); h.count++; if(h.count>=3&&s.T-h.last>25&&ecExchangeRole(s,prev,l,i)){ h.count=0; h.last=s.T; } }
+function ecLocal(s,l,cells){ l.clock++; l.activity=s.T; if(l.clock%4!==0||ECO.level[5]<.05) return;
+const mark=cells.filter(i=>s.v[i]>=0), i=mark.find(j=>mark.some(k=>k!==j&&s.v[k]===s.v[j]&&Math.abs(k-j)>1)); if(i===undefined) return;
+const j=mark.find(k=>k!==i&&s.v[k]===s.v[i]&&Math.abs(k-i)>1), target=ecCodeAt(s,i), pol=ecPolicy(s,i); if(!target||!pol.open||i>=256||j>=256) return;
+const port=(Math.floor(l.clock/4)%2)*2;
+if(ecChange(s,target,[{kind:'redirect',port,from:i,to:j}],{locus:l.uid,cell:i,relation:[i,j]})) ecRecord(s,'relation',{locus:target.uid,source:l.uid,from:i,to:j,port});
+if(l.role==='U'&&s.arch.length>=3&&l.clock%12===0){ const path=target.spec.frame[0].path.length?[]:[0]; if(ecChange(s,target,[{kind:'retime',port:0,path}],{locus:l.uid,cell:i})) ecRecord(s,'zeit',{locus:target.uid,source:l.uid,path}); } }
+function ecExchange(s,l,figs){ if(FELD.silent||s!==FELD.s||typeof SV_MACHINE==='undefined'||!SV_MACHINE.offerProgram||s.T-l.lastExchange<4+8*(1-ECO.level[2])||!figs.length||ECO.level[2]<.08) return;
+l.lastExchange=s.T; const q=SV_MACHINE.projection(l.peer??l.uid,null)||SV_MACHINE.projection(l.uid,null); if(!q) return; l.peer=q.id;
+const f=figs[0], i=fI(s,f.x,f.y), pol=ecPolicy(s,i), g=f.g, key=q.id+':'+q.revision, base=SV_OPERATIVE.normalize(q.rule); if(!base) return;
+if(!pol.open){ ecRecord(s,'nicht-übersetzt',{locus:l.uid,site:q.id,reason:'vertrag'}); return; }
+if(l.core!==key){ l.core=key; const opts=[{kind:'substitute',slot:g,value:base.table[g]}];
+if(base.schema!==l.spec.schema) opts.unshift({kind:'distinguish',mask:base.schema});
+if(q.obs?.focus?.axis==='time') opts.unshift({kind:'retime',port:q.obs.focus.port??0,path:l.spec.frame[q.obs.focus.port??0].path.length?[]:[0]});
+let ok=false; if(ECO.level[5]>.1) for(const op of opts) if(ecChange(s,l,[op],{site:q.id,revision:q.revision})){ ok=true; ecRecord(s,'kern-ins-feld',{locus:l.uid,site:q.id,program:[op]}); break; }
+if(!ok) ecRecord(s,'nicht-übersetzt',{locus:l.uid,site:q.id,reason:'keine passende änderung'}); }
+const ops=[{kind:'substitute',slot:g,value:l.spec.table[g]}]; if(base.schema!==l.spec.schema) ops.push({kind:'distinguish',mask:l.spec.schema});
+const focus=q.obs?.focus, row=q.row; if(focus&&row?.length){ const from=focus.from, to=row.findIndex((v,j)=>j!==from&&(v===row[from])===(g!==4)); if(to>=0) ops.push({kind:'redirect',port:focus.port??0,from,to}); }
+const order=ops.slice(l.clock%ops.length).concat(ops.slice(0,l.clock%ops.length));
+for(const op of order){ const c=SV_OPERATIVE.apply([op],base); if(!c||JSON.stringify(c)===JSON.stringify(base)) continue; const e=ecRecord(s,'feld-in-kern',{locus:l.uid,site:q.id,program:[op]}); SV_MACHINE.offerProgram(q.id,[op],q.revision,e.id); break; } }
+function wordDet(c,h){ const L=LEX[WC.indexOf(c)], tot=L.reduce((a,x)=>a+x.w,0); let r=(h%100000)/100000*tot; for(const x of L){ r-=x.w; if(r<=0) return x.id; } return L[0].id; }
 function fr(s){ let a=s.seed=(s.seed+0x6D2B79F5)|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }
 function fI(s,x,y){ return x>=0&&y>=0&&x<s.cols&&y<s.rows?y*s.cols+x:-1; }
 function fV(s,x,y){ const i=fI(s,x,y); return i<0?-2:s.v[i]; }
 function fCanon(s,cells,vals){ const V=vals||s.v, m=new Map(); let h=''; for(const i of cells){ const v=i<0?-2:V[i]; if(v===-2){ h+='#'; continue; } if(v<0){ h+='.'; continue; } if(!m.has(v)) m.set(v,m.size); h+=String.fromCharCode(97+m.get(v)); } return h; }
-function fUsed(s){ const u=new Uint8Array(F_K); for(const v of s.v) if(v>=0) u[v]=1; for(const E of s.arch) for(const v of E.v) if(v>=0) u[v]=1; return u; }   /* fresh against the field and its whole archive: renaming cannot tell */
+function fUsed(s){ const u=new Uint8Array(F_K); for(const v of s.v) if(v>=0) u[v]=1; for(const E of s.arch) for(const v of E.v) if(v>=0) u[v]=1; for(const E of s.branches||[]) for(const v of E.v) if(v>=0) u[v]=1; return u; }   /* fresh against the field and its whole archive: renaming cannot tell */
 function fFresh(s,ex){ const u=s.used||(s.used=fUsed(s));
 for(let v=0;v<F_K;v++) if(!u[v]&&!ex.includes(v)){ u[v]=1; return v; }
 for(let v=0;v<F_K;v++) if(!ex.includes(v)) return v; return 0; }
@@ -2158,16 +2208,16 @@ if(p==='F'){ l.dirs=1+Math.floor(fr(s)*3); l.fw=fr(s)<.5?1:-1; }
 if(p==='I'){ l.bel={}; l.big={}; l.dens=.24+fr(s)*.18; }
 if(p==='C'){ l.rule=F_READ.slice(); l.ord=Math.floor(fr(s)*4); }
 if(p==='U'){ l.life=18+fr(s)*22; l.lag=2+Math.floor(fr(s)*4); l.reread=-9; }
-return l; }
-function fBel(l,v){ return l.bel[v]??(l.bel[v]=word(WC[v%5])); }
-function fBig(l,v){ return l.big[v]??(l.big[v]=Math.floor(Math.random()*META.n)); }
+return ecAttach(s,l); }
+function fBel(l,v){ return l.bel[v]??(l.bel[v]=wordDet(WC[v%5],ecH(l.uid,Object.keys(l.bel).length))); }
+function fBig(l,v){ return l.big[v]??(l.big[v]=ecH(l.uid,Object.keys(l.big).length+7919)%META.n); }
 function fTerr(s,p){ const L=s.loci[p], n=s.cols*s.rows, T=new Int8Array(n);
 for(let i=0;i<n;i++){ const x=i%s.cols+.5, y=(i/s.cols|0)+.5; let b=0,bd=1e9; for(let k=0;k<L.length;k++){ const l=L[k], d=Math.hypot(x-l.x,y-l.y)/l.w; if(d<bd){ bd=d; b=k; } } T[i]=b; }
 s.terr[p]=T; }
 function fLoc(s,p,i){ return s.loci[p][s.terr[p][i]]; }
 function fCells(s,p,k){ const T=s.terr[p], out=[]; for(let i=0;i<T.length;i++) if(T[i]===k) out.push(i); return out; }
 function fCount(s){ let n=0; for(const v of s.v) if(v>=0) n++; return n; }
-function fEvent(s,op,i,p,extra){ s.st.ev[op]=(s.st.ev[op]||0)+1; if(!FELD.silent&&s===FELD.s){ const e={op,i,p,...extra}; FELD.log.push(e); if(FELD.log.length>40) FELD.log.shift(); FELD.flog.push(e); if(FELD.flog.length>60) FELD.flog.shift(); (FELD.plog||(FELD.plog=[])).push(e); if(FELD.plog.length>120) FELD.plog.shift(); } }
+function fEvent(s,op,i,p,extra){ s.st.ev[op]=(s.st.ev[op]||0)+1; if(s.journal) ecRecord(s,op,{cell:i,place:p}); if(!FELD.silent&&s===FELD.s){ const e={op,i,p,...extra}; FELD.log.push(e); if(FELD.log.length>40) FELD.log.shift(); FELD.flog.push(e); if(FELD.flog.length>60) FELD.flog.shift(); (FELD.plog||(FELD.plog=[])).push(e); if(FELD.plog.length>120) FELD.plog.shift(); } }
 function fNew(s,i,v,o){ const id=s.nid++, h=fHash(id), src=o.src>=0?o.src:i;
 return {id,born:s.T,conf:s.T,pm:(FBIT[o.p]||0)|(o.pm||0),fx:src%s.cols,fy:src/s.cols|0,t0:s.T,jx:h[0],jy:h[1],js:h[2],sid:null,osid:null,st:-9,lit:s.T,org:-9}; }
 function fApply(s,i,o){ const cur=s.v[i]; if(s===FELD.s&&!FELD.silent) fnAct(i,o,cur);
@@ -2175,8 +2225,8 @@ if(o.v<0){ if(cur<0) return; const m=s.ins[i];
 if(!FELD.silent&&s===FELD.s&&o.op!=='abstoßen') FELD.ghosts.push({x:i%s.cols,y:i/s.cols|0,to:o.to,sid:m.sid,jx:m.jx,jy:m.jy,js:m.js,t0:s.T,lit:o.op==='verwerfung'});
 if(o.op==='verwittern'&&!FELD.silent&&s===FELD.s) feldRelease(s,i,cur);
 s.ins[i]=null; s.v[i]=-1; return; }
-if(cur<0){ s.v[i]=o.v; s.ins[i]=fNew(s,i,o.v,o); return; }
-const m=s.ins[i]; if(cur!==o.v){ s.v[i]=o.v; m.pm|=(FBIT[o.p]||0)|(o.pm||0); m.lit=s.T; } m.conf=s.T; }
+if(cur<0){ s.v[i]=o.v; const m=s.ins[i]=fNew(s,i,o.v,o); m.by=o.l?o.l.uid:0; m.g=o.op==='regel'?o.g:null; return; }
+const m=s.ins[i]; if(cur!==o.v){ if(o.l&&s.journal) ecDispute(s,i,m,o); s.v[i]=o.v; m.pm|=(FBIT[o.p]||0)|(o.pm||0); m.lit=s.T; m.by=o.l?o.l.uid:0; m.g=o.op==='regel'?o.g:null; } m.conf=s.T; }
 /* the four places */
 function fFigures(s,cells,dirs){ const out=[];
 for(const i of cells){ const b=s.v[i]; if(b<0) continue; const x=i%s.cols, y=i/s.cols|0;
@@ -2209,52 +2259,63 @@ const dens=cells.filter(i=>s.v[i]>=0).length/Math.max(1,cells.length);
 if(dens>l.dens*.5||fr(s)<.5){ const pairs=[]; for(const i of cells){ const v=s.v[i]; if(v<0) continue; const x=i%s.cols, y=i/s.cols|0;
 for(const d of [[1,0],[0,1]]){ const j=fI(s,x+d[0],y+d[1]); if(j>=0&&s.v[j]===v) pairs.push([i,j]); } }
 for(let q=0;q<(dens>l.dens?2:1)&&pairs.length;q++){ const [i,j]=pairs.splice(Math.floor(fr(s)*pairs.length),1)[0]; O.push({i,v:-1,p:'I',l,op:'verdichten',src:-1,to:j}); O.push({i:j,v:s.v[j],p:'I',l,op:'verdichten',src:-1}); } }
-const sig=fCanon(s,cells); if(l.seen.includes(sig)){ const vs=cells.map(i=>s.v[i]).filter(v=>v>=0), k=vs.length?vs[Math.floor(fr(s)*vs.length)]:0; l.bel[k]=word(WC[Math.floor(Math.random()*5)]); l.seen.length=0; fEvent(s,'umbenennen',cells[0],'I'); }
+const sig=fCanon(s,cells); if(l.seen.includes(sig)){ const vs=cells.map(i=>s.v[i]).filter(v=>v>=0), k=vs.length?vs[Math.floor(fr(s)*vs.length)]:0; l.bel[k]=wordDet(WC[Math.floor(fr(s)*5)],ecH(l.uid,l.clock)); l.seen.length=0; fEvent(s,'umbenennen',cells[0],'I'); }
 l.seen.push(sig); if(l.seen.length>40) l.seen.shift(); }
 function fCode(s,l,cells,O){
-const o_=l.ord, figs=fFigures(s,cells,3).sort((a,b)=>o_===0?(a.y-b.y)||(a.x-b.x):o_===1?(a.y-b.y)||(b.x-a.x):o_===2?(a.x-b.x)||(a.y-b.y):(a.x-b.x)||(b.y-a.y)).slice(0,5), rule=l.rule.slice();
-figs.forEach((f,g)=>{ rule[g]=F_READ[f.g]; });
-if(rule.join('')!==l.rule.join('')){ l.rule=rule; fEvent(s,'regel',cells[0],'C',{rule:rule.slice()}); }
+const o_=l.ord, figs=fFigures(s,cells,3).sort((a,b)=>o_===0?(a.y-b.y)||(a.x-b.x):o_===1?(a.y-b.y)||(b.x-a.x):o_===2?(a.x-b.x)||(a.y-b.y):(a.x-b.x)||(b.y-a.y)).slice(0,5);
+if(figs.length&&l.clock%10===0&&ECO.level[5]>.1){ const i=fI(s,figs[0].x,figs[0].y); if(ecPolicy(s,i).score>.5) ecChange(s,l,[{kind:'distinguish',mask:l.spec.schema^(1<<(figs[0].g%3))}],{cell:i,kind:'lesart'}); }
+let ch=false; figs.forEach((f,g)=>{ if(ecChange(s,l,[{kind:'substitute',slot:g,value:l.read[f.g]}],{cell:fI(s,f.x,f.y),pattern:f.g})) ch=true; });
+if(ch) fEvent(s,'regel',cells[0],'C',{rule:l.rule.slice()});
+ecExchange(s,l,figs);
 const used=new Set(); figs.forEach(f=>{ for(const k of [-1,0,1]) used.add(fI(s,f.x+f.d[0]*k,f.y+f.d[1]*k)); });
 const cand=cells.filter(i=>!used.has(i)); if(!cand.length) return;
-const full=fCount(s)>s.cols*s.rows*.3, i0=cand[Math.floor(fr(s)*cand.length)], y=i0/s.cols|0, x0=i0%s.cols, k0=s.terr.C[i0];
-for(let k=0;k<4;k++){ const x=x0+k, i=fI(s,x,y); if(i<0||used.has(i)||s.terr.C[i]!==k0) break;
-const w=[fV(s,x-1,y),s.v[i],fV(s,x+1,y)].map(u=>u===-2?-1:u); if(w.every(u=>u<0)) continue; if(full&&w[1]<0) continue;
-const ch=l.rule[pat(w[0],w[1],w[2])], v=ch===0?w[0]:ch===1?w[1]:ch===2?w[2]:fFresh(s,w.filter(u=>u>=0));
-if(v!==s.v[i]){ const src=ch===0?fI(s,x-1,y):ch===2?fI(s,x+1,y):-1; O.push({i,v,p:'C',l,op:'regel',src,pm:src>=0&&s.ins[src]?s.ins[src].pm:0}); } } }
-function fUms(s,l,cells,O){ const A=s.arch, past=A.length>l.lag?A[A.length-1-l.lag]:null; let n=0;
+for(let k=0;k<Math.min(4,cand.length);k++){ const i=cand[k]; if(s.dens>.3&&s.v[i]<0) continue; const q=ecRead(s,l,i); if(q.unresolved||q.v===s.v[i]) continue;
+let src=-1; if((q.ch===0||q.ch===2)&&!l.spec.frame[q.ch].path.length){ const pt=l.spec.frame[q.ch], a=pt.edges.find(e=>e[0]===i); src=a?a[1]:fI(s,i%s.cols+pt.shift,i/s.cols|0); }
+O.push({i,v:q.v,p:'C',l,op:'regel',src,g:q.g,pm:src>=0&&s.ins[src]?s.ins[src].pm:0}); } }
+function fUms(s,l,cells,O){ const A=s.arch, past=ecMemory(s,l); let n=0;
 for(const i of cells){ const v=s.v[i]; if(v<0) continue; const m=s.ins[i];
 const ok=past&&past.v[i]===v; if(ok) m.conf=s.T;
 if(s.T-m.org<3) m.conf=s.T;
-const age=s.T-m.born, unconf=past&&!ok&&age>l.life*(s.T-m.org<3?1:.25);
-if(n<4&&(unconf||s.T-Math.max(m.born,m.conf)>l.life||age>l.life*2.5)){ O.push({i,v:-1,p:'U',l,op:'verwittern',src:-1}); n++; } }
-if(s.T-l.reread>5&&A.length>5){ const sig=fCanon(s,cells); let best=-1, bs=.8;
+const life=l.life*(.6+ECO.level[1]*.8), age=s.T-m.born, unconf=past&&!ok&&age>life*(s.T-m.org<3?1:.25);
+if(n<4&&(unconf||s.T-Math.max(m.born,m.conf)>life||age>life*2.5)){ O.push({i,v:-1,p:'U',l,op:'verwittern',src:-1}); n++; } }
+if(s.T-l.reread>2+6*(1-ECO.level[4])&&A.length>5){ const sig=fCanon(s,cells); let best=-1, bs=.8;
 for(let e=A.length-4;e>=0;e--){ const o=fCanon(s,cells,A[e].v); let q=0; for(let c=0;c<sig.length;c++) if(sig[c]===o[c]) q++; q/=Math.max(1,sig.length); if(q>bs){ bs=q; best=e; } }
 if(best>=0){ fReread(s,A[best],cells); l.reread=s.T; } } }
-function fReread(s,E,cells){ const C=fLoc(s,'C',cells[0]), V=E.v, nv=Int16Array.from(V);
-for(const i of cells){ const x=i%s.cols, y=i/s.cols|0, g=k=>{ const j=fI(s,x+k,y); return j<0?-1:V[j]; }, w=[g(-1),V[i],g(1)]; if(w.every(u=>u<0)) continue;
-const ch=C.rule[pat(w[0],w[1],w[2])]; nv[i]=ch===0?w[0]:ch===1?w[1]:ch===2?w[2]:fFresh(s,w.filter(u=>u>=0)); }
-E.v=nv; E.re=s.T; s.st.wieder++; fEvent(s,'wiederlesen',cells[0],'U'); if(!FELD.silent&&s===FELD.s) feldBand(E,false); }
+function fReread(s,E,cells){ const C=ecCodeAt(s,cells[0]), V=E.v, nv=Int16Array.from(V); if(!C) return;
+for(const i of cells){ const q=ecRead(s,C,i,V,E); if(!q.unresolved) nv[i]=q.v; }
+if(nv.every((v,i)=>v===V[i])) return;
+const b=ecBranch(s,E,nv,'wiederlesen',C.uid); s.st.wieder++; fEvent(s,'wiederlesen',cells[0],'U',{branch:b.id,parent:E.id,cells});
+if(!FELD.silent&&s===FELD.s) feldBand({id:E.id,md:E.md,v:nv},false); }
 /* offers, mediation, rejection, dissemination */
-function fResolve(s,O){ const by=new Map(); for(const o of O){ let a=by.get(o.i); if(!a) by.set(o.i,a=[]); a.push(o); }
-for(const i of [...by.keys()].sort((a,b)=>a-b)){ const os=by.get(i), vals=[...new Set(os.map(o=>o.v))];
-if(vals.length===1){ fApply(s,i,os[0]); s.st.acc++; os.forEach(o=>o.l.ok++);
+function fResolve(s,O){ const by=new Map(); for(const o of O){ if(o.i<0||o.i>=s.v.length) continue; let a=by.get(o.i); if(!a) by.set(o.i,a=[]); a.push(o); }
+for(const i of [...by.keys()].sort((a,b)=>a-b)){ const raw=by.get(i), pol=ecPolicy(s,i);
+if(!pol.open&&s.T-pol.closedT>30){ pol.open=true; pol.owner=null; pol.rev++; ecRecord(s,'vertrag-offen',{cell:i}); }
+const os=raw.filter(o=>pol.open||o.p===pol.owner); if(os.length<raw.length) ecRecord(s,'nicht-vermittelt',{cell:i,blocked:raw.length-os.length}); if(!os.length) continue;
+const vals=[...new Set(os.map(o=>o.v))];
+if(vals.length===1){ fApply(s,i,os[0]); s.st.acc++; os.forEach(o=>o.l.ok++); pol.score=ecClamp(pol.score+.18,-2,2);
+if(!pol.open&&pol.score>1&&ECO.level[2]>.45){ pol.open=true; pol.owner=null; pol.rev++; ecRecord(s,'vertrag-offen',{cell:i}); }
 const o=os[0]; if(o.src>=0&&o.src!==i&&s===FELD.s&&!FELD.silent&&FELD.flowH&&(o.p==='F'||o.p==='C')){ const dx=i%s.cols-o.src%s.cols, dy=(i/s.cols|0)-(o.src/s.cols|0), w=o.p==='F'?1.5:1;
 if(dy===0&&dx) FELD.flowH[i/s.cols|0]+=Math.sign(dx)*w; else if(dx===0&&dy) FELD.flowV[i%s.cols]+=Math.sign(dy)*w; }
 continue; }
-const x=i%s.cols, y=i/s.cols|0, ex=vals.filter(v=>v>=0); for(const d of [[1,0],[-1,0],[0,1],[0,-1]]){ const w=fV(s,x+d[0],y+d[1]); if(w>=0) ex.push(w); }
+s.st.rej++; os.forEach(o=>o.l.no++); pol.conflicts++; pol.score=ecClamp(pol.score-.4,-2,2); ecConflict(s,i,os);
+if(pol.mode===1){ if(s.v[i]>=0) s.ins[i].conf=s.T; fEvent(s,'verwerfung',i,'',{mode:1}); }
+else { const x=i%s.cols, y=i/s.cols|0, ex=vals.filter(v=>v>=0); for(const d of [[1,0],[-1,0],[0,1],[0,-1]]){ const w=fV(s,x+d[0],y+d[1]); if(w>=0) ex.push(w); }
 if(s.v[i]>=0) fApply(s,i,{v:-1,op:'verwerfung'});
 fApply(s,i,{v:fFresh(s,ex),p:'',op:'verwerfung',src:-1,pm:os.reduce((a,o)=>a|(FBIT[o.p]||0),0)});
-s.st.rej++; os.forEach(o=>o.l.no++); fEvent(s,'verwerfung',i,'');
-fDisseminate(s,i,os); } }
+fEvent(s,'verwerfung',i,'',{mode:pol.mode});
+if(pol.mode===2&&pol.open){ pol.open=false; pol.owner=os[0].p; pol.closedT=s.T; pol.rev++; ecRecord(s,'vertrag-zu',{cell:i,owner:pol.owner}); }
+if(pol.mode===0) fDisseminate(s,i,os); }
+if((pol.score<-.75||pol.conflicts>=4)&&ECO.level[5]>.1){ pol.mode=(pol.mode+1)%3; pol.rev++; pol.score=0; pol.conflicts=0; ecRecord(s,'vertrag',{cell:i,mode:pol.mode}); } } }
 function fDisseminate(s,i,os){ const ps=FP.filter(q=>os.some(o=>o.p===q)).sort((a,b)=>s.loci[a].length-s.loci[b].length), p=ps[0]; if(!p) return; const L=s.loci[p]; if(L.length>=6||fr(s)>.5) return;   /* the place with the fewest loci gets the new one */
 const inv=os.filter(o=>o.p===p).map(o=>o.l), base=inv[0], nl=fLocus(s,p,i%s.cols+.5,(i/s.cols|0)+.5,.7);
-if(p==='C'){ const x=i%s.cols, y=i/s.cols|0; nl.rule=base.rule.slice(); nl.ord=(base.ord+1+Math.floor(fr(s)*3))%4; if(inv[1]) for(let k=0;k<5;k+=2) nl.rule[k]=inv[1].rule[k]; nl.rule[pat(Math.max(-1,fV(s,x-1,y)),s.v[i],Math.max(-1,fV(s,x+1,y)))]=3; }
+if(p==='C'){ const x=i%s.cols, y=i/s.cols|0; nl.spec=SV_OPERATIVE.normalize(base.spec); nl.rule=nl.spec.table.slice(); nl.read=base.read.slice(); nl.ord=(base.ord+1+Math.floor(fr(s)*3))%4;
+if(inv[1]) for(let k=0;k<5;k+=2) ecChange(s,nl,[{kind:'substitute',slot:k,value:inv[1].rule[k]}],{locus:inv[1].uid});
+ecChange(s,nl,[{kind:'differentiate',slot:SV_OPERATIVE.pattern(Math.max(-1,fV(s,x-1,y)),s.v[i],Math.max(-1,fV(s,x+1,y)))}],{cell:i}); }
 if(p==='F'){ nl.dirs=base.dirs===3?(fr(s)<.5?1:2):3; nl.fw=-base.fw; }
-if(p==='I'){ nl.bel={...base.bel}; nl.big={...base.big}; const k=s.v[i]>=0?s.v[i]:0; nl.bel[k]=word(WC[Math.floor(Math.random()*5)]); nl.dens=base.dens; }
+if(p==='I'){ nl.bel={...base.bel}; nl.big={...base.big}; const k=s.v[i]>=0?s.v[i]:0; nl.bel[k]=wordDet(WC[Math.floor(fr(s)*5)],ecH(nl.uid,k)); nl.dens=base.dens; }
 if(p==='U'){ nl.life=base.life*(.7+fr(s)*.6); nl.lag=1+Math.floor(fr(s)*5); }
 L.push(nl); fTerr(s,p); s.st.diss++; fEvent(s,'dissemination',i,p); if(s===FELD.s&&!FELD.silent&&FN.d){ const x=i%s.cols,y=i/s.cols|0; for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const j=fI(s,x+dx,y+dy); if(j>=0){ FN.d[j]=Math.max(FN.d[j],.85); FN.ep[j]=(FN.ep[j]+1)&255; } } } }
-function fSame(p,a,b,T){ if(T-a.born<30||T-b.born<30) return false; return p==='C'?a.rule.join('')===b.rule.join('')&&a.ord===b.ord:p==='F'?a.dirs===b.dirs&&a.fw===b.fw:p==='U'?a.lag===b.lag&&Math.abs(a.life-b.life)<6:false; }
+function fSame(p,a,b,T){ if(T-a.born<30||T-b.born<30||a.role!==b.role||JSON.stringify(a.spec)!==JSON.stringify(b.spec)||a.read.join('')!==b.read.join('')) return false; return p==='C'?a.rule.join('')===b.rule.join('')&&a.ord===b.ord:p==='F'?a.dirs===b.dirs&&a.fw===b.fw:p==='U'?a.lag===b.lag&&Math.abs(a.life-b.life)<6:false; }
 function fBreathe(s){ for(const p of FP){ const L=s.loci[p]; let ch=false;
 for(const l of L) if(l.ok||l.no){ l.w=Math.max(.35,Math.min(2.6,l.w*(1+.015*l.ok-.03*l.no))); l.ok=l.no=0; ch=true; }
 for(let a=0;a<L.length;a++) for(let b=a+1;b<L.length;b++) if(fSame(p,L[a],L[b],s.T)){ L[a].w=Math.max(L[a].w,L[b].w); L.splice(b,1); b--; s.st.merge++; ch=true; }
@@ -2262,8 +2323,8 @@ if(ch) fTerr(s,p);
 const has=new Set(s.terr[p]); let gone=false; for(let k=L.length-1;k>=0&&L.length>1;k--) if(!has.has(k)){ L.splice(k,1); gone=true; }
 if(gone) fTerr(s,p); } }
 /* archive and organisations */
-function fSnap(s){ const E={id:++s.snapN,T:s.T,v:Int16Array.from(s.v),md:-1}; s.arch.push(E); if(s.arch.length>32) s.arch.shift();
-if(!FELD.silent&&s===FELD.s) feldBand(E,true); fOrgs(s); }
+function fSnap(s){ const E={id:++s.snapN,parent:s.arch.at(-1)?.id??null,secondary:s.branches.at(-1)?.id??null,T:s.T,v:Int16Array.from(s.v),md:-1}; s.arch.push(E); if(s.arch.length>32) s.arch.shift();
+if(!FELD.silent&&s===FELD.s){ feldBand(E,true); gdSnap(E); } fOrgs(s); }
 function fOrgs(s){ const seen=new Map();
 for(let i=0;i<s.v.length;i++){ if(s.v[i]<0) continue; const x=i%s.cols, y=i/s.cols|0, cells=[]; let marks=0;
 for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const j=fI(s,x+dx,y+dy); cells.push(j); if(j>=0&&s.v[j]>=0) marks++; }
@@ -2279,27 +2340,34 @@ if(!o.est&&o.hist.length>=8&&pres>=7&&o.ids.length>=o.marks+3&&places>=2){ o.est
 if(!FELD.silent&&s===FELD.s) feldOrgBegin(s,o); }
 if(o.est&&pres>0){ n++; for(const i of o.cells) for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const j=fI(s,i%s.cols+dx,(i/s.cols|0)+dy); if(j>=0&&s.ins[j]) s.ins[j].org=s.T; } } }
 s.st.org=n; }
-function fRueck(s,o){ const E=s.arch.find(e=>e.T>=o.first-.01); if(!E||!o.cells.length) return; const i=o.cells[0], x=i%s.cols, y=i/s.cols|0;
-for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const j=fI(s,x+dx,y+dy); if(j>=0) E.v[j]=s.v[j]; }
-E.re=s.T; s.st.rueck++; if(!FELD.silent&&s===FELD.s) feldBand(E,false); }
+function fRueck(s,o){ const E=s.arch.find(e=>e.T>=o.first-.01); if(!E||!o.cells.length) return; const i=o.cells[0], x=i%s.cols, y=i/s.cols|0, nv=Int16Array.from(E.v), cells=[];
+for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const j=fI(s,x+dx,y+dy); if(j>=0){ nv[j]=s.v[j]; cells.push(j); } }
+if(nv.every((v,k)=>v===E.v[k])) return;
+const b=ecBranch(s,E,nv,'rückgründung',i); s.st.rueck++; fEvent(s,'rückgründung',i,'',{branch:b.id,parent:E.id,cells});
+if(!FELD.silent&&s===FELD.s) feldBand({id:E.id,md:E.md,v:nv},false); }
 /* outside: seeds when almost nothing is left, and what the rest of the picture writes in */
 function fSeed(s){ const d=fr(s)<.5?[1,0]:[0,1], x=1+Math.floor(fr(s)*(s.cols-4)), y=1+Math.floor(fr(s)*(s.rows-3)), f=[[0,0,0],[0,1,0],[0,0,1],[0,1,1],[0,1,2]][Math.floor(fr(s)*5)], vals=[];
 f.forEach((k,j)=>{ if(vals[k]==null) vals[k]=fFresh(s,vals.filter(v=>v!=null)); const i=fI(s,x+d[0]*j,y+d[1]*j); if(i>=0&&s.v[i]<0) fApply(s,i,{v:vals[k],p:'',op:'keim',src:-1}); });
 fEvent(s,'keim',fI(s,x,y),''); }
 function fStep(s,dt){ s.T+=dt; s.used=fUsed(s); s.dens=fCount(s)/s.v.length; const O=[]; let uT=false;
 for(const p of FP){ if(s.knock===p) continue; const L=s.loci[p];
-for(let k=0;k<L.length;k++){ const l=L[k]; if(s.T<l.next) continue; const cells=fCells(s,p,k); if(!cells.length) continue;
-let sig=fCanon(s,cells);
-if(p==='U'&&cells.some(i=>s.v[i]>=0&&(s.T-Math.max(s.ins[i].born,s.ins[i].conf)>l.life||s.T-s.ins[i].born>l.life*2.5))) sig+='!'+Math.floor(s.T);
+for(let k=0;k<L.length;k++){ const l=L[k]; if(s.T<l.next) continue; let cells=fCells(s,p,k); if(!cells.length) continue;
+const role=l.role||p; let sig=fCanon(s,cells)+'|'+role+'|'+l.rev+'|'+cells.map(i=>s.contracts[i]?s.contracts[i].rev:0).join(',');
+if(role==='U'){ const E=ecMemory(s,l); if(E) sig+='|'+fCanon(s,cells,E.v);
+if(cells.some(i=>s.v[i]>=0&&(s.T-Math.max(s.ins[i].born,s.ins[i].conf)>l.life||s.T-s.ins[i].born>l.life*2.5))) sig+='!'+Math.floor(s.T); }
 if(sig===l.last) continue;
-l.last=sig; l.next=s.T+l.per; s.st.tick[p]++; if(s===FELD.s&&!FELD.silent&&FN.ep) for(const i of cells) FN.ep[i]=(FN.ep[i]+1)&255;
-if(p==='F') fForm(s,l,cells,O); else if(p==='I') fInhalt(s,l,cells,O); else if(p==='C') fCode(s,l,cells,O); else { fUms(s,l,cells,O); uT=true; } } }
+l.last=sig; l.next=s.T+l.per; s.st.tick[role]++; ecLocal(s,l,cells);
+if(s===FELD.s&&!FELD.silent&&FN.ep) for(const i of cells) FN.ep[i]=(FN.ep[i]+1)&255;
+if(cells.length%2){ l.rot=((l.rot||0)+1)%cells.length; if(l.rot) cells=cells.slice(l.rot).concat(cells.slice(0,l.rot)); }
+{ const m=fLoc(s,RING[p],cells[0]); if(m&&m.next>s.T) m.next=s.T+(m.next-s.T)*.6; }
+if(role==='F') fForm(s,l,cells,O); else if(role==='I') fInhalt(s,l,cells,O); else if(role==='C') fCode(s,l,cells,O); else { fUms(s,l,cells,O); uT=true; } } }
 if(O.length) fResolve(s,O);
 fBreathe(s);
 if(uT&&s.T-s.lastSnap>=1.2){ s.lastSnap=s.T; fSnap(s); }
-if(fCount(s)<10&&s.T-s.lastSeed>3){ s.lastSeed=s.T; fSeed(s); }
+const nm=fCount(s); if(nm>=10) s.emptySince=null; else if(s.emptySince==null) s.emptySince=s.T;
+if(nm<10&&s.T-s.emptySince>(nm?25:60)&&s.T-s.lastSeed>3){ s.lastSeed=s.T; fSeed(s); }
 s.st.steps++; }
-function fMake(cols,rows,seed){ const s={cols,rows,seed:seed|0,T:0,v:new Int16Array(cols*rows).fill(-1),ins:Array(cols*rows).fill(null),nid:1,snapN:0,
+function fMake(cols,rows,seed){ const s={cols,rows,seed:seed|0,T:0,v:new Int16Array(cols*rows).fill(-1),ins:Array(cols*rows).fill(null),nid:1,snapN:0,lid:0,eid:0,journal:[],counts:{},branches:[],contracts:{},pairs:{},emptySince:null,
 loci:{F:[],I:[],C:[],U:[]},terr:{},arch:[],orgs:new Map(),lastSnap:-9,lastSeed:-9,knock:null,
 st:{steps:0,tick:{F:0,I:0,C:0,U:0},acc:0,rej:0,diss:0,merge:0,wieder:0,rueck:0,org:0,orgTotal:0,ev:{}}};
 const n0={F:2,I:3,C:3,U:2}; for(const p of FP){ for(let k=0;k<n0[p];k++) s.loci[p].push(fLocus(s,p,fr(s)*cols,fr(s)*rows,.8+fr(s)*.5)); fTerr(s,p); }
@@ -2319,7 +2387,7 @@ if(o.v<0){ if(cur<0) return; FN.d[i]=o.op==='verwerfung'?1:o.op==='verwittern'?M
 if(cur<0){ FN.d[i]=o.op==='verwerfung'?.9:.14; r(); return; }
 if(cur!==o.v){ FN.d[i]=Math.max(.18,FN.d[i]*.6); r(); return; }
 FN.d[i]*=.9; }
-function fnBase(){ return Math.max(.06,Math.min(.92,.18+(S.noiseSmooth||0)*2.2+(S.ein?EIN.klima:0))); }
+function fnBase(){ return Math.max(.06,Math.min(.92,.18+(S.noiseSmooth||0)*2.2+(S.ein?EIN.klima:0)+EF.v[9]*.4)); }
 function fnTick(s,dt){ if(!FN.d||FN.cols!==s.cols||FN.rows!==s.rows) fnInit(s); const b=fnBase(), k=1-Math.exp(-dt/6);
 for(let i=0;i<FN.d.length;i++){ const v=s.v[i], m=s.ins[i];
 FN.d[i]=Math.max(0,Math.min(1,FN.d[i]+((v<0?b:b*.35)-FN.d[i])*k+(Math.random()-.5)*Math.sqrt(dt)*b*.55));
@@ -2353,7 +2421,7 @@ function einCell(x,y){ const s=FELD.s; if(!s) return null; return [(x-FELD.x0)/F
 function einAround(x,y,R,f){ const s=FELD.s, c=einCell(x,y); if(!c) return; const [cx,cy]=c;
 for(let j=Math.max(0,Math.floor(cy-R));j<=Math.min(s.rows-1,Math.ceil(cy+R));j++) for(let i=Math.max(0,Math.floor(cx-R));i<=Math.min(s.cols-1,Math.ceil(cx+R));i++){
 const d=Math.hypot(i-cx,j-cy); if(d<R){ const w=1-d/R; f(j*s.cols+i,w*w); } } }
-function einMove(e){ const s=FELD.s, {x,y}=pointOf(e), t=einNow(); if(!s||!FN.d||!FELD.on){ EIN.lx=x; EIN.ly=y; EIN.lt=t; return; }
+function einMove(e){ if(EIN.press&&EIN.press.id!==e.pointerId) return; const s=FELD.s, {x,y}=pointOf(e), t=einNow(); if(!s||!FN.d||!FELD.on){ EIN.lx=x; EIN.ly=y; EIN.lt=t; return; }
 if(EIN.press){ EIN.press.x=x; EIN.press.y=y; }
 if(EIN.lx!=null&&t-EIN.lt<.25){ const dt=Math.max(.008,t-EIN.lt), dx=x-EIN.lx, dy=y-EIN.ly, sp=Math.hypot(dx,dy)/FELD.cs/dt;
 if(!EIN.press&&sp>.4){ const k=Math.min(4,Math.pow(sp/5,1.3))*dt*1.5;
@@ -2363,7 +2431,7 @@ const c=einCell(x,y), row=Math.round(c[1]), col=Math.round(c[0]);
 if(FELD.flowH&&row>=0&&row<s.rows&&Math.abs(dx)>Math.abs(dy)) FELD.flowH[row]+=Math.sign(dx)*Math.min(.6,Math.abs(dx)/FELD.cs)*.45;
 if(FELD.flowV&&col>=0&&col<s.cols&&Math.abs(dy)>Math.abs(dx)) FELD.flowV[col]+=-Math.sign(dy)*Math.min(.6,Math.abs(dy)/FELD.cs)*.45; } }
 EIN.lx=x; EIN.ly=y; EIN.lt=t; }
-function einDown(e){ if(e.button!==0) return; const {x,y}=pointOf(e); EIN.press={x,y,id:e.pointerId}; try{ cv.setPointerCapture(e.pointerId); }catch(_){} }
+function einDown(e){ if(e.button!==0||EIN.press&&EIN.press.id!==e.pointerId) return; const {x,y}=pointOf(e); EIN.press={x,y,id:e.pointerId}; try{ cv.setPointerCapture(e.pointerId); }catch(_){} }
 function einUp(e){ if(EIN.press&&EIN.press.id===e.pointerId) EIN.press=null; }
 const KLIMA=['kalt','kühl','mild','warm','heiß'];
 function einWheel(e){ const d=-Math.sign(e.deltaY)*Math.min(1,Math.abs(e.deltaY)/40); if(!d) return;
@@ -2439,7 +2507,7 @@ PULS.share+=(PULS.rej/(PULS.acc+PULS.rej+.05)-PULS.share)*ex(4); PULS.shareS+=(P
 PULS.chaos+=(Math.tanh((PULS.share-PULS.shareS)*12)-PULS.chaos)*ex(3);
 PULS.diss+=(d[6]/dt-PULS.diss)*ex(5); PULS.dissS+=(PULS.diss-PULS.dissS)*ex(90);
 PULS.org+=(st.org-PULS.org)*ex(6); PULS.orgS+=(PULS.org-PULS.orgS)*ex(45);
-PULS.kmDue=Math.min(3,PULS.kmDue+d[2]*.3);
+PULS.kmDue=Math.min(3,PULS.kmDue+d[2]*.3); if(d[2]&&PULS.live&&mbOn()&&MB.src===1) mbFire(t);
 if(d[2]){ PULS.c0=PULS.cv; const g=PULS.ph[2]*.6180339; PULS.c1=2*(g-Math.floor(g))-1; PULS.cT=0; }
 PULS.cT+=dt; { const f=Math.min(1,PULS.cT/.9), sm=f*f*(3-2*f); PULS.cv=PULS.c0+(PULS.c1-PULS.c0)*sm; }
 if(d[7]&&PULS.live&&PATCH.cab.length>1){ const c=PATCH.cab.reduce((a,b)=>b.life>a.life?b:a); c.dur=Math.min(c.dur,c.life+8); }
@@ -2455,7 +2523,8 @@ frQueue(body,false);
 if(!FIG.cur&&o.cells.length+o.marks>=6) FIG.req={i,key:e.key,t};
 patchFromField(t,e.key,o.pm,true); }
 else if(e.op==='dissemination') patchFromField(t,'d'+e.i+e.p+s.T.toFixed(1),FBIT[e.p]||1,false);
-else if(e.op==='wiederlesen'){ if(hStr(e.op+s.T.toFixed(2))%3===0) KM.force=true; }
+else if(e.op==='wiederlesen'||e.op==='rückgründung'){ if(e.op==='wiederlesen'&&hStr(e.op+s.T.toFixed(2))%3===0) KM.force=true; gdShow(e.parent,e.cells,t); }
+else if(e.op==='umtausch') KM.force=true;
 else if(e.op==='einschrift'&&e.cells) EIN.reply={at:t+1.6,cells:e.cells};
 else if(e.op==='verwerfung'&&FIG.cur&&FIG.cur.key){ const c=FIG.cur, [X,Y]=feldXY(e.i%s.cols,e.i/s.cols|0); if(X>c.x&&X<c.x+c.w&&Y>c.y&&Y<c.y+c.h) c.hold=Math.min(c.hold,t+.6); } }
 function patchFromField(t,key,pm,org){ if(t<(PATCH.nextF||0)||PATCH.cab.length>=7) return; PATCH.nextF=t+8;
@@ -2474,7 +2543,7 @@ let best=GEN.state, bv=-1e9; for(const k in sc) if(sc[k]>bv){ bv=sc[k]; best=k; 
 if(best!==GEN.state&&(best==='bruch'||dwell>st0.dur[0]*.5/sp)||GEN.state==='bruch'&&dwell>10/sp&&best==='bruch'){
 const nx=GEN.state==='bruch'&&best==='bruch'?'nachhall':best; GEN.state=nx; GEN.stateT0=t; if(nx==='bruch') GEN.lastBruch=t;
 const st=STATES[nx]; scoreTarget(t,SCORE.gates.map(k=>st[k]),st.fade/sp); } }
-scoreMix(t); SCORE.gates.forEach((k,i)=>{P[k].v=P[k].b*SCORE.value[i];}); }
+scoreMix(t); const fl=[0,.3,.45,0]; SCORE.gates.forEach((k,i)=>{ P[k].v=P[k].b*(fl[i]+(1-fl[i])*SCORE.value[i]); }); }
 const PFAM=[['streuung','tempo','zug'],['weichheit','leuchten','haeufigkeit'],['deckung','luecken','wechsel'],['anstieg','abklang','dauer']];
 function pulsDominant(){ let b=0, bv=-1; for(let p=0;p<4;p++){ const r=prel(PULS.rate[p],PULS.slow[p]); if(r>bv){ bv=r; b=p; } } return [b,bv]; }
 function orgField(t){ ORG.L.forEach(L=>{ if(t<L.next) return; let on;
@@ -2503,9 +2572,25 @@ if(append) MD.head=(E.md+s.rows-1)%R; MD.dirty=true; }
 function feldRow(len){ const s=FELD.s; if(!s) return null; const out=[]; let y=Math.floor(Math.random()*s.rows);
 for(let k=0;k<s.rows&&out.length<len;k++,y=(y+1)%s.rows) for(let x=0;x<s.cols&&out.length<len;x++){ const v=s.v[y*s.cols+x]; if(v>=0) out.push(v); }
 return out.length>=2?SV_OPERATIVE.canonical(out):null; }
+/* dauer: the field keeps its state, its pasts and its noise beyond a reload (every 30 s and when the page goes).
+nothing in it decays but the material itself. it returns only onto the same grid; another screen begins anew. */
+function ecoPack(s){ const {used,terr,v,arch,branches,orgs,ins,...rest}=s;
+return {version:2,state:{...rest,v:Array.from(v),ins,arch:arch.map(e=>({...e,md:-1,v:Array.from(e.v)})),branches:branches.map(e=>({...e,md:-1,v:Array.from(e.v)})),orgs:[...orgs].map(([k,o])=>{ const {voice,...r}=o; return [k,r]; })}}; }
+function ecoUnpack(x,cols,rows){ const s=x?.state; if(x?.version!==2||!s||s.cols!==cols||s.rows!==rows||!Number.isFinite(s.T)) return null;
+const n=cols*rows, row=a=>Array.isArray(a)&&a.length===n&&a.every(v=>Number.isInteger(v)&&v>=-1&&v<F_K);
+if(!row(s.v)||!Array.isArray(s.ins)||s.ins.length!==n||s.ins.some((m,i)=>s.v[i]>=0?!m:!!m)||!Array.isArray(s.arch)||!Array.isArray(s.branches)||!s.loci||!s.st||!s.contracts) return null;
+for(const p of FP) if(!Array.isArray(s.loci[p])||!s.loci[p].length||s.loci[p].some(l=>!SV_OPERATIVE.validRule(l.spec)||!Number.isFinite(l.next)||!Array.isArray(l.read))) return null;
+for(const e of [...s.arch,...s.branches]) if(!row(e.v)) return null;
+s.v=Int16Array.from(s.v); for(const e of [...s.arch,...s.branches]){ e.v=Int16Array.from(e.v); e.md=-1; } s.orgs=new Map(s.orgs||[]); s.journal=s.journal||[]; s.counts=s.counts||{}; s.pairs=s.pairs||{};
+s.terr={}; for(const p of FP) fTerr(s,p); s.used=fUsed(s); s.knock=null; return s; }
+function ecoSave(){ const s=FELD.s; if(!s||FELD.silent) return; try{ const x=ecoPack(s); x.core=SV_MACHINE.checkpoint(); if(FN.d&&FN.d.length===s.v.length) x.noise={d:Array.from(FN.d,v=>+v.toFixed(3)),ep:Array.from(FN.ep)}; x.klima=EIN.klimaZ; localStorage.setItem(svEcoKey,JSON.stringify(x)); FELD.saved=true; }catch(e){ FELD.saveError=String(e); } }
+setInterval(ecoSave,30000); addEventListener('pagehide',ecoSave);
 function feldInit(){ const port=H>W*1.15, cs=port?W/9:H/9, cols=port?9:Math.max(7,Math.round(W/cs)), rows=port?Math.max(9,Math.round(H/cs)):9;
 FELD.cs=cs; FELD.x0=(W-cols*cs)/2; FELD.y0=(H-rows*cs)/2; FELD.key=W+'x'+H; FELD.ghosts=[];
-FELD.s=fMake(cols,rows,(Math.random()*1e9)|0); FELD.flowH=new Float32Array(rows); FELD.flowV=new Float32Array(cols); FELD.flog=[]; fnInit(FELD.s); }
+let x=null, r=null; if(!FELD.tried){ FELD.tried=true; try{ x=JSON.parse(localStorage.getItem(svEcoKey)||'null'); r=ecoUnpack(x,cols,rows); }catch(e){ r=null; } }
+FELD.s=r||fMake(cols,rows,(Math.random()*1e9)|0); FELD.restored=!!r; FELD.flowH=new Float32Array(rows); FELD.flowV=new Float32Array(cols); FELD.flog=[]; fnInit(FELD.s);
+if(r){ if(x.noise&&x.noise.d?.length===FN.d.length){ FN.d.set(x.noise.d); FN.ep.set(x.noise.ep); } if(Number.isFinite(x.klima)) EIN.klima=EIN.klimaZ=Math.max(-.3,Math.min(.45,x.klima));
+for(const o of r.orgs.values()) if(o.est&&o.cells.length&&r.v[o.cells[0]]>=0) feldOrgBegin(r,o); } }
 function feldTick(t,dt){
 const quiet=typeof SYNC!=='undefined'&&SYNC.quiet, go=FELD.on&&!quiet;
 FELD.a+=((go?1:0)-FELD.a)*Math.min(1,dt*.4); if(FELD.a<.002){ FELD.a=0; if(!FELD.on) return; }
@@ -2515,7 +2600,7 @@ const s=FELD.s;
 for(const v of voices){ if(v.feld||v.typed||v.edge||v.t0<=FELD.lastVoice) continue; const x=Math.floor((v.x-FELD.x0)/FELD.cs), y=s.rows-1-Math.floor((v.y-FELD.y0)/FELD.cs), i=fI(s,x,y);
 if(i>=0&&s.v[i]<0&&Math.random()<.5){ const ex=[fV(s,x-1,y),fV(s,x+1,y),fV(s,x,y-1),fV(s,x,y+1)].filter(u=>u>=0); fApply(s,i,{v:fFresh(s,ex),p:'',op:'umwelt',src:-1}); fEvent(s,'umwelt',i,''); } }
 FELD.lastVoice=Math.max(FELD.lastVoice,...voices.map(v=>v.t0),FELD.lastVoice);
-fnTick(s,dt);
+ecoHaushalt(); fnTick(s,dt);
 fStep(s,S.ein?dt*(1+EIN.klima*1.4):dt);
 const dk=Math.exp(-dt/5); for(const a of [FELD.flowH,FELD.flowV]) for(let j=0;j<a.length;j++) a[j]*=dk;
 FELD.ghosts=FELD.ghosts.filter(g=>s.T-g.t0<1.8); }
@@ -2543,7 +2628,7 @@ b.v=b.v.map(ap); b.arch.forEach(E=>E.v=E.v.map(ap)); let eq=0; const sil=FELD.si
 try{ for(let k=0;k<n;k++){ fStep(a,.5); fStep(b,.5); if(FELD.test.canon(a.v)===FELD.test.canon(b.v)) eq++; } } finally{ FELD.silent=sil; } return {schritte:n,gleich:eq}; },
 knock(p,n=200){ const a=structuredClone(FELD.s), b=structuredClone(a); b.knock=p; FELD.test.run(a,n); FELD.test.run(b,n); return {ort:p,gleich:FELD.test.canon(a.v)===FELD.test.canon(b.v)}; },
 retro(n=300){ const a=FELD.test.run(structuredClone(FELD.s),200), b=structuredClone(a); if(b.arch.length<7) return null;
-for(const E of b.arch.slice(-6)) for(let i=0;i<E.v.length;i++) if(E.v[i]>=0&&i%2===0) E.v[i]=fFresh(b,[E.v[i]]);
+for(const E of [...b.arch,...(b.branches||[])].sort((p,q)=>p.id-q.id).slice(-6)) for(let i=0;i<E.v.length;i++) if(E.v[i]>=0&&i%2===0) E.v[i]=fFresh(b,[E.v[i]]);
 let diff=0; const sil=FELD.silent; FELD.silent=true; try{ for(let k=0;k<n;k++){ fStep(a,.5); fStep(b,.5); if(FELD.test.canon(a.v)!==FELD.test.canon(b.v)) diff++; } } finally{ FELD.silent=sil; }
 return {schritte:n,verschieden:diff}; },
 live(n=600){ const a=FELD.test.run(structuredClone(FELD.s),n); return {...a.st,loci:Object.fromEntries(FP.map(p=>[p,a.loci[p].length])),marken:fCount(a)}; } };
@@ -2596,6 +2681,7 @@ const bufV=new Float32Array(MAXV*4), bufW=new Float32Array(MAXV*4), MOV={lt:0};
 const gss=()=>(Math.random()+Math.random()+Math.random()+Math.random()-2)*1.22;
 let lastFrameP=0;
 const HALT={hold:false,until:0,down:0};
+window.svOperativeHeld=()=>HALT.hold||performance.now()<HALT.until;
 function haltDown(){ if(HALT.hold) return; HALT.hold=true; HALT.down=performance.now(); flash('halten'); }
 function haltUp(){ if(!HALT.hold) return; HALT.hold=false; if(performance.now()-HALT.down<260) HALT.until=performance.now()+60000/bpm()*4; }
 function loop(){
@@ -2619,7 +2705,7 @@ const at=atkTime(), rt=relTime();
 voices=voices.filter(v=>{ if(v.holdUntil&&v.tr==null&&t>=v.holdUntil) release(v); return !(v.tr!=null&&t-v.tr>(v.rt||rt)); });
 bufV.fill(0); bufW.fill(0);
 const dtm=Math.min(.1,Math.max(0,t-(MOV.lt||t))); MOV.lt=t;
-const lebE=Math.max(0,(S.lebV??LEB[S.leb])*QM.l+EF.v[12]*1.8), mSize=Math.min(W,H), strength=Math.min(1,lebE);
+const lebE=Math.max(0,(S.lebV??LEB[S.leb])+EF.v[12]*1.8), mSize=Math.min(W,H), strength=Math.min(1,lebE);
 voices.forEach((v,i)=>{
 const o=v.im||(v.im={x:0,y:0,dx:0,dy:0,angle:v.baseAngle??Math.floor(Math.random()*4)*Math.PI/2,base:v.baseAngle??null,life:0});
 if(v.baseAngle!=null&&o.base==null){o.base=v.baseAngle;o.angle=v.baseAngle;}
@@ -2681,7 +2767,7 @@ if(S.rotTgt!==S.rotCur){ const ph=t-S.rotT0; if(ph<.06) rf=1-ph/.06; else { S.ro
 else { const ph=t-S.rotIn; rf=ph<.12?0:Math.min(1,(ph-.12)/.18); }
 gl.uniform1f(u.uRot,S.rotCur*Math.PI/2); S.rotF=rf; gl.uniform1f(u.uPz,Math.max(P.pz.v,spk)*rf);
 const dt0=t-(S.lastT2||t); S.lastT2=t;
-gl.uniform1f(u.uZug,P.zug.v); gl.uniform4fv(u.uKB,kbBuf); gl.uniform4fv(u.uKBo,P.pk.v>0&&S.mode!==8?kbO:ZERO12); gl.uniform1f(u.uTL,t); gl.uniform1f(u.uHof,S.hof*(1+.3*LFO.v.d)+EF.v[12]*Math.max(0,EF.hofX)*1.1); gl.uniform1f(u.uLeb,(S.lebV??LEB[S.leb])*QM.l+EF.v[12]*1.8); gl.uniform1f(u.uRsoft,P.randweichheit.v); gl.uniform1f(u.uRmove,.15+P.randbewegung.v*1.6);
+gl.uniform1f(u.uZug,P.zug.v); gl.uniform4fv(u.uKB,kbBuf); gl.uniform4fv(u.uKBo,P.pk.v>0&&S.mode!==8?kbO:ZERO12); gl.uniform1f(u.uTL,t); gl.uniform1f(u.uHof,S.hof*(1+.3*LFO.v.d)+EF.v[12]*Math.max(0,EF.hofX)*1.1); gl.uniform1f(u.uLeb,(S.lebV??LEB[S.leb])+EF.v[12]*1.8); gl.uniform1f(u.uRsoft,P.randweichheit.v); gl.uniform1f(u.uRmove,.15+P.randbewegung.v*1.6);
 if(P.pf.v>0) winTick(t,Math.min(.1,t-(WN.lt||t))); else { wBuf2.fill(0); } WN.lt=t;
 gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D,imgTex); gl.uniform1i(u.uImgA,4);
 gl.uniform4fv(u.uWin,wBuf); gl.uniform4fv(u.uWin2,wBuf2); gl.uniform2f(u.uIA,IMETA.w,IMETA.h); gl.uniform1i(u.uICols,IMETA.cols);
@@ -2730,7 +2816,7 @@ const ns=S.noiseClock||(S.noiseClock={last:t,phase:0});
 ns.phase+=Math.max(0,Math.min(.25,t-ns.last))*Math.pow(2,-3*(1-Math.max(0,Math.min(1,P.rauschtempo.v)))); ns.last=t;
 gl.uniform1f(PO.u.uNoiseTime,ns.phase); gl.uniform1f(PO.u.uNoiseGrain,Math.max(0,Math.min(1,P.korn.v)));
 gl.uniform1i(PO.u.uArt,S.art);
-const noiseAmt=Math.max(0,Math.min(1,(S.rstV??RST[S.rst])*(1+.45*LFO.v.c)*QM.r+EF.v[8]*.5));
+const noiseAmt=Math.max(0,Math.min(1,(S.rstV??RST[S.rst])*(1+.45*LFO.v.c)+EF.v[8]*.5));
 const ndt=Math.min(.1,Math.max(0,t-(S.noiseSmoothLast??t))); S.noiseSmoothLast=t;
 S.noiseSmooth=(S.noiseSmooth??noiseAmt)+(noiseAmt-(S.noiseSmooth??noiseAmt))*(1-Math.exp(-ndt*1.6)); if(noiseAmt===0&&S.noiseSmooth<.0001)S.noiseSmooth=0;
 gl.uniform1f(PO.u.uRausch,S.noiseSmooth); gl.uniform1f(PO.u.uRi,Math.min(1,Math.max(0,P.einbettung.v)*1.5)*Math.min(1,Math.sqrt(S.noiseSmooth/.07)));
@@ -2738,7 +2824,7 @@ gl.uniform1f(PO.u.uRausch,S.noiseSmooth); gl.uniform1f(PO.u.uRi,Math.min(1,Math.
 gl.uniform1i(PO.u.uNa,ni); gl.uniform1f(PO.u.uNaF,nx-ni); } { const dt=Math.max(0,Math.min(.1,t-(FXSM.last||t))); FXSM.last=t; FXSM.dt=dt;
 FXSM.blur=fxSmooth(FXSM.blur,Math.min(1,(S.blur||0)+EF.blur),dt); FXSM.edge=fxSmooth(FXSM.edge,Math.min(1,(S.edge||0)+EF.v[6]),dt);
 gl.uniform1f(PO.u.uBlur,FXSM.blur); gl.uniform1f(PO.u.uEdge,FXSM.edge); } gl.uniform1i(PO.u.uNi,S.ni);
-const flTarget=(S.flkV??FLK[S.flk])*QM.f+EF.v[4]*1.2+S.acc*.25; S.flSmooth=(S.flSmooth??0)+(flTarget-(S.flSmooth??0))*(1-Math.exp(-FXSM.dt*1.5)); if(flTarget===0&&S.flSmooth<.0001)S.flSmooth=0; gl.uniform1f(PO.u.uFlk,S.flSmooth); gl.uniform1f(PO.u.uBeat,beatNow());
+const flTarget=(S.flkV??FLK[S.flk])+EF.v[4]*1.2+S.acc*.25; S.flSmooth=(S.flSmooth??0)+(flTarget-(S.flSmooth??0))*(1-Math.exp(-FXSM.dt*1.5)); if(flTarget===0&&S.flSmooth<.0001)S.flSmooth=0; gl.uniform1f(PO.u.uFlk,S.flSmooth); gl.uniform1f(PO.u.uBeat,beatNow());
 if(!S.flg||t>S.flg.next){ S.flg={a:S.flg?S.flg.v:0,b:(Math.random()-.5)*.025,t0:t,next:t+4+Math.random()*12,v:S.flg?S.flg.v:0}; }
 { const g=S.flg, x=Math.min(1,(t-g.t0)/(g.next-g.t0)); g.v=g.a+(g.b-g.a)*x*x*(3-2*x); gl.uniform1f(PO.u.uFlG,g.v); }
 const rip=new Float32Array(32); RIP.forEach((r,i)=>{ const x=r.v?r.v.x:r.x, y=r.v?r.v.y:r.y; rip.set([x,y,t-r.t0,(t-r.t0)<4?r.s:0],i*4); }); gl.uniform4fv(PO.u.uRip,rip);
@@ -2767,14 +2853,13 @@ HOLD.img=WN.cur?WN.cur.img:Math.floor(Math.random()*IMETA.n); let w,h; if(W/H>25
 HOLD.env+=((HOLD.on?(HOLD.pad?Math.max(.05,EF.v[11]):1):0)-HOLD.env)*Math.min(1,dt*(HOLD.on?2.5:1.2)); if(HOLD.env<.002) HOLD.env=0; }
 gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D,imgTex); gl.uniform1i(PO.u.uImgH,5); gl.uniform2f(PO.u.uIAh,IMETA.w,IMETA.h); gl.uniform1i(PO.u.uIColsH,IMETA.cols);
 gl.uniform4f(PO.u.uHldR,...HOLD.r); gl.uniform4f(PO.u.uHld,HOLD.img,HOLD.env,0,HOLD.on&&!HOLD.pad?Math.min(1,(t-HOLD.t0)/4):HOLD.env);
-{ const dt=Math.min(.1,t-(COCO.lt||t)); COCO.lt=t; cocoTick(t,dt); cocoUniforms(); snapUniforms(dt); }
+{ const dt=Math.min(.1,t-(GD.lt||t)); GD.lt=t; mbTick(t,dt); gdUniforms(t); snapUniforms(dt); }
 const fbmE=(EF.v[10]>.02&&EF.fbSys?EF.fbSys:(S.fbm||(EF.v[10]>.02?(NK.lastFbm||1):0))), fbJust=fbmE>0&&!S.fbWas; S.fbWas=fbmE>0;
-{ let A=Math.max(.2,Math.min(.985,(S.fbm?S.fbAmt:.5)+.07*LFO.v.b+QM.fb)); A+=(.985-A)*EF.v[10];
+{ let A=Math.max(.2,Math.min(.985,(S.fbm?S.fbAmt:.5)+.07*LFO.v.b)); A+=(.985-A)*EF.v[10];
 FXSM.fb=fbJust?0:fxSmooth(FXSM.fb,fbmE?A:0,FXSM.dt); gl.uniform1i(PO.u.uFbM,fbmE); gl.uniform1f(PO.u.uFbA,FXSM.fb); } gl.uniform1f(PO.u.uFbB,Math.pow(1-(beatNow()%1),4));
 const GR=gradeNow(), kon=0, post=GR.a>0;
 gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D,fbmE>0?OFB[1].t2:FB[0].t); gl.uniform1i(PO.u.uFb,7);
-const track=QC()>0&&(cocoN()||S.qall||EF.v[9]>0||S.rollz||(mbOn()&&MB.src===1));
-if(fbmE>0||post||cocoN()||track){
+if(fbmE>0||post||GD.pending!=null){
 INK_FRAME=OFB[0]; gl.bindFramebuffer(gl.FRAMEBUFFER,OFB[0].fb); gl.viewport(0,0,W,H); gl.drawArrays(gl.TRIANGLES,0,3);
 if(post){ gl.useProgram(PG.p); gl.bindVertexArray(fsVAO); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,OFB[0].t); gl.uniform1i(PG.u.uSrc,0);
 const c=GR.c||[[0,0,0],[0,0,0],[0,0,0]]; gl.uniform3f(PG.u.uG0,c[0][0]/255,c[0][1]/255,c[0][2]/255); gl.uniform3f(PG.u.uG1,c[1][0]/255,c[1][1]/255,c[1][2]/255); gl.uniform3f(PG.u.uG2,c[2][0]/255,c[2][1]/255,c[2][2]/255);
@@ -2784,7 +2869,7 @@ else { gl.bindFramebuffer(gl.READ_FRAMEBUFFER,OFB[0].fb); gl.readBuffer(gl.COLOR
 if(fbmE>0) OFB.reverse();
 } else { gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.viewport(0,0,W,H); gl.drawArrays(gl.TRIANGLES,0,3); }
 if(fxOn&&!WK.freeze) histCapture();
-cocoWrite(); if(track) follow();
+gdWrite();
 if(SNAP.req){ SNAP.req=false; snapNow(); }
 }
 const DLG={key:'',sp:[],q:[],next:0,last:null,lastSp:-1};
@@ -2891,29 +2976,18 @@ for(const k in sum){ const p=P[k]; if(!p||p.b===0||(typeof GEN!=='undefined'&&GE
 const v0=p.v, v1=Math.max(0,Math.min(1,v0+Math.tanh(sum[k])*depth*(.25+.75*Math.min(v0,1-v0)*2))); PATCH.d[k]=[v0,v1]; p.v=v1; }
 }
 /* ---------- anker: now and then one big sign, slow to come and slow to go — orientation in the flow ---------- */
-/* ---------- setzung: where and how big the signs are set — after ciat-lonbarde, not after a score ----------
-fourses: four voltages run between rails; whoever hits a rail turns, and kicks its neighbour — the rails themselves wander.
-their tangle is the place (x, y), the size and the spread of what is set.
-rollz: five pulses; whoever fires pulls the others' phase toward itself — they fall into rolling, unstable rhythms.
-pulses that land together set together: one sign, or a constellation.
-sizes within a constellation follow a kenogram: same class, same size; a new class, a new size.
-nothing is placed at a fixed spot; a big sign in the middle can happen, it is not prescribed. */
-const SETZ={fo:[{v:.3,d:1,r:.23},{v:.7,d:-1,r:.31},{v:.5,d:1,r:.17},{v:.1,d:1,r:.41}],lo:[0,0,0,0],hi:[1,1,1,1],
-rz:[{p:.1,f:.07},{p:.5,f:.053},{p:.8,f:.041},{p:.3,f:.031},{p:.65,f:.023}],fired:[],lt:0,big:0};
+/* ---------- setzung (without the field): where and how big the signs are set — read from the four coupled oscillators of the patch ----------
+no instrument is copied here. what is kept is a principle: nothing is placed by a clock. a sign is set when one of the coupled
+oscillators passes its turning point; their tangle is the place (x, y), the size and the spread of what is set.
+pulses that land together set together: one sign, or a constellation. sizes within a constellation follow a kenogram.
+with the field on, this is silent: big signs are its organisations. */
+const SETZ={fo:[{v:.3},{v:.7},{v:.5},{v:.1}],sg:[0,0,0,0],fired:[],lt:0,big:0};
 const ANK={next:0,last:null};
-function setzFourses(dt){ const F=SETZ.fo, sp=.5+P.tempo.v;
-for(let i=0;i<4;i++){ const f=F[i]; f.v+=f.d*f.r*dt*sp*(1+.5*PATCH.c*(i%2?1:-1));
-if(f.v>SETZ.hi[i]){ f.v=SETZ.hi[i]; f.d=-1; F[(i+1)%4].d*=-1; F[(i+1)%4].r*=.9+Math.random()*.25; }
-if(f.v<SETZ.lo[i]){ f.v=SETZ.lo[i]; f.d=1; F[(i+3)%4].d*=-1; F[(i+3)%4].r*=.9+Math.random()*.25; }
-f.r=Math.max(.05,Math.min(.6,f.r));
-SETZ.lo[i]+=((Math.sin(PATCH.o[i].p)*.5+.5)*.35-SETZ.lo[i])*dt*.05; SETZ.hi[i]+=((1-(Math.cos(PATCH.o[(i+1)%4].p)*.5+.5)*.35)-SETZ.hi[i])*dt*.05; } }
-function setzRollz(dt){ const R=SETZ.rz, sp=.4+P.tempo.v*1.2+P.haeufigkeit.v*.6; const fired=[];
-R.forEach((r,i)=>{ r.p+=r.f*dt*sp*(1+.3*SETZ.fo[i%4].v); if(r.p>=1){ r.p-=1; fired.push(i); } });
-fired.forEach(i=>R.forEach((o,j)=>{ if(j!==i) o.p+=(o.p>.5?.12:-.06)*(1-o.p)*(.5+P.streuung.v); }));
-return fired; }
+function setzRead(){ const o=PATCH.o, fired=[];
+for(let i=0;i<4;i++){ const sn=Math.sin(o[i].p+i*1.3), sg=sn>=0?1:0; SETZ.fo[i].v=.5+.5*sn; if(sg&&!SETZ.sg[i]) fired.push(i); SETZ.sg[i]=sg; } return fired; }
 function ankTick(t){
 const dt=Math.min(.1,Math.max(0,t-(SETZ.lt||t))); SETZ.lt=t; if(!dt) return;
-setzFourses(dt); const fired=setzRollz(dt);
+const fired=setzRead();
 SETZ.fired=SETZ.fired.filter(x=>t-x.t<.6); fired.forEach(i=>SETZ.fired.push({i,t}));
 if(!fired.length) return;
 if(FELD.on&&FELD.s&&FELD.a>.05) return;   /* with the field on, big signs are its organisations */
@@ -2954,18 +3028,18 @@ const PAL=[['blei',hex('#f9fcfd'),hex('#6b7a8e')]];
 const RAMP=new Float32Array([249,252,253, 217,225,234, 181,191,205, 137,149,166, 98,112,134].map(v=>v/255));
 /* ---------- ui ---------- */
 const $=s=>document.querySelector(s); const panel=$('#panel');
-const SCN_K=['farb','kon','blur','edge','naF','rollz','hof','kw','coco','qc','qall','kz','crush','lebV','rstV','flkV','lfoV','leb','na','ni','rst','gm','flk','fbm','fbAmt','ord','kart','dly','rev','grn','lfo','lfoR'], SCN_P=['groesse','tempo','spuren','durchzug'];
+const SCN_K=['farb','kon','blur','edge','naF','hof','kw','gd','crush','lebV','rstV','flkV','lfoV','leb','na','ni','rst','gm','flk','fbm','fbAmt','ord','kart','dly','rev','grn','lfo','lfoR'], SCN_P=['groesse','tempo','spuren','durchzug'];
 let SCN={}; try{ SCN=JSON.parse(localStorage.getItem(svStore('szenen'))||'{}'); }catch(e){}
 function sceneSave(d){ const {buf,...mb}=MB; SCN[d]={s:Object.fromEntries(SCN_K.map(k=>[k,S[k]])),p:Object.fromEntries(SCN_P.map(k=>[k,P[k].v])),bpm:bpm(),
-x:{tk:{on:TK.on,top:TK.top},rand:{on:RAND.on,mirror:RAND.mirror,L:RAND.L,R:RAND.R,h:RAND.h},mb,wk:{...WK,hand:0},qy:{f0:QY.f0,r:[...QY.r],spr:QY.spr},co:COCO.c.map(c=>({rate:c.rate,spd:c.spd,fbk:c.fbk,mix:c.mix,ll:c.ll,rec:c.rec,dir:c.dir}))}};
+x:{tk:{on:TK.on,top:TK.top},rand:{on:RAND.on,mirror:RAND.mirror,L:RAND.L,R:RAND.R,h:RAND.h},mb,wk:{...WK,hand:0}}};
 try{ localStorage.setItem(svStore('szenen'),JSON.stringify(SCN)); }catch(e){} flash('szene '+d+' gehalten'); }
 let SCN_PREV={}; const GLIDE=[];
 function sceneLoad(d){ const c=SCN[d]; SCN_PREV={...S}; GLIDE.length=0; if(!c){ flash('szene '+d+' ist leer · alt+shift+'+d+' hält sie'); return; }
 Object.assign(S,c.s); if(S.fbm>=FBM.length) S.fbm=1;
-const GK=['farb','kon','rstV','flkV','lebV','lfoV','fbAmt','blur','edge','naF','hof','qc','kz','crush'], from={};
+const GK=['farb','kon','rstV','flkV','lebV','lfoV','fbAmt','blur','edge','naF','hof','crush'], from={};
 GK.forEach(k=>{ if(typeof SCN_PREV[k]==='number'&&typeof S[k]==='number') from[k]=SCN_PREV[k]; });
 for(const k in from){ GLIDE.push({k,a:from[k],b:S[k],t0:now()}); S[k]=from[k]; }
-if(c.x){ if(c.x.tk) Object.assign(TK,c.x.tk); if(c.x.rand) Object.assign(RAND,c.x.rand); Object.assign(MB,c.x.mb); Object.assign(WK,c.x.wk); Object.assign(QY,c.x.qy); c.x.co.forEach((o,i)=>Object.assign(COCO.c[i],o)); } S.kmix=S.kart===4; setMode(5+(S.kart>=4?0:Math.min(S.kart,3))); for(const k in c.p) setParam(k,c.p[k]); setBpm(c.bpm); flash('szene '+d); }
+if(c.x){ if(c.x.tk) Object.assign(TK,c.x.tk); if(c.x.rand) Object.assign(RAND,c.x.rand); Object.assign(MB,c.x.mb); Object.assign(WK,c.x.wk); } S.kmix=S.kart===4; setMode(5+(S.kart>=4?0:Math.min(S.kart,3))); for(const k in c.p) setParam(k,c.p[k]); setBpm(c.bpm); flash('szene '+d); }
 function fbNudge(d){ if(!S.fbm&&d>0) S.fbm=1; S.fbAmt=Math.max(.2,Math.min(.97,S.fbAmt+d)); flash('rückkopplung '+FBM[S.fbm]+' '+Math.round(S.fbAmt*100)); }
 addEventListener('wheel',e=>{ e.preventDefault(); if(S.ein){ if(e.target!==cv) einWheel(e); return; } const d=-Math.sign(e.deltaY)*Math.min(1,Math.abs(e.deltaY)/40);
 if(WK.hand){ WK.dens=Math.max(0,Math.min(1,WK.dens+d*.05)); flash('wolken dichte '+Math.round(WK.dens*100)); return; }
@@ -2984,8 +3058,8 @@ sec('bild',[['1 / 2','zwischen '+v(NA[S.na])+' / in den zeichen '+v(NI[S.ni])],[
 sec('stimmen',[['6 / 7 / 8','generativ '+v(GEN.on?'an':'aus')+' / fremd '+v(FR.on?'an':'aus')+' / dramaturgie '+v(GEN.dram?'an':'aus')],['9','subliminal · lang: halten'],['0 / shift 0','bahn quer / kontexturen-block'],['→ / ←','kenogramm-art '+v(KARTEN[S.kart])+' / neue belegung'],['; :','kenogramme '+v(Math.round(P.spuren.v*100))]])+
 sec('rückkopplung',[['< / shift <','system '+v(FBM[S.fbm])],[', / .','stärke '+v(Math.round(S.fbAmt*100))]])+
 sec('organismik',[['alt d / alt r','delay '+v(DLY[S.dly])+' / hall '+v(REV[S.rev])],['alt g / shift','wolken '+v(GRN[S.grn])+' / gefrieren '+v(WK.freeze?'ja':'nein')],['alt l','lfo '+v(LFON[S.lfo]+' · '+LFOR[S.lfoR])],['alt x / alt rad','alles aus / nass']])+
-sec('zeit · cocoquantus',[['alt c','schleifen '+v(['aus','eine','zwei'][S.coco])],['alt f','aufnehmen / festhalten'],['alt v / alt s','umkehren / springen · shift: b'],['alt k / alt n','kreuz '+v(S.kz?'an':'aus')+' / ins rauschen']])+
-sec('zufall · marbles · quantussy',[['alt m / shift','murmeln '+v(MB.on?'an':'aus')+' / quelle '+v(MB.src?'quantussy':'takt')],['alt j / shift','déjà vu '+v(Math.round(MB.dv*100))+' / fest'],['alt q / alt i','chaos '+v(Math.round(S.qc*100))+' / ins ganze '+v(S.qall?'an':'aus')],['alt y','rollz '+v(S.rollz?'an':'aus')]])+
+sec('zeit · gedächtnis',[['alt c','gedächtnis '+v(S.gd?'an':'aus')+' · es zeigt sich, wo das feld seine vergangenheit wiederliest'],['alt n','gedächtnis leeren']])+
+sec('zufall · murmeln',[['alt m / shift','murmeln '+v(MB.on?'an':'aus')+' / quelle '+v(MB.src?'feld':'takt')],['alt j / shift','déjà vu '+v(Math.round(MB.dv*100))+' / fest']])+
 sec('schriftspuren',[['´','nachrichtenspur unten '+v(TK.on?'an':'aus')],['shift ´','syntax oben, seiten abwechselnd '+v(TK.top?'an':'aus')]])+
 sec('rand',[['^','zeichenketten am rand '+v(RAND.on?'an':'aus')],['shift ^','spiegeln über die mittelachse '+v(RAND.mirror?'ja':'nein')],['alt ^ / alt shift ^','andere kette '+v(RAND.L+1)+' / größe']])+
 sec('abdruck',[['shift 9 · alt ↵','eine zeichnung brennt sich übers ganze bild · halten: sie bleibt · los: 12,7 s verblassen']])+
@@ -3242,7 +3316,7 @@ const PTR={x:-1e4,y:-1e4,s:0};
 const clamp01=v=>Math.max(0,Math.min(1,v));
 const pointOf=e=>({x:e.clientX*dpr(),y:H-e.clientY*dpr()});
 addEventListener('pointermove',e=>{ PTR.x=e.clientX*dpr(); PTR.y=H-e.clientY*dpr(); PTR.s=Math.min(1.5,PTR.s+.08); });
-addEventListener('pointerdown',e=>{ PTR.x=e.clientX*dpr(); PTR.y=H-e.clientY*dpr(); if(!S.ein&&!ROLE.gal&&e.button===0) feldClick(PTR.x,PTR.y); PTR.s=1.5; if(e.pointerType==='touch') touchPts.set(e.pointerId,{x:e.clientX,y:e.clientY}); if(!(GEN.on&&FR.on)) WN.rest=Math.max(WN.rest,.5*(P.nachrauschen.v>0?1:0)); });
+addEventListener('pointerdown',e=>{ if(e.target!==cv) return; PTR.x=e.clientX*dpr(); PTR.y=H-e.clientY*dpr(); if(!S.ein&&!ROLE.gal&&e.button===0) feldClick(PTR.x,PTR.y); PTR.s=1.5; if(e.pointerType==='touch') touchPts.set(e.pointerId,{x:e.clientX,y:e.clientY}); if(!(GEN.on&&FR.on)) WN.rest=Math.max(WN.rest,.5*(P.nachrauschen.v>0?1:0)); });
 addEventListener('contextmenu',e=>e.preventDefault());
 function wkHand(e){ WK.hx=e.clientX*dpr(); WK.hy=H-e.clientY*dpr(); }
 WK.hr=WK.hr||.18; WK.hd=WK.hd==null?.35:WK.hd;
@@ -3466,22 +3540,15 @@ else if(c==='KeyH'){ e.preventDefault(); setHell(S.hell+(e.shiftKey?-.025:.025))
 else if(c==='KeyU'){ e.preventDefault(); S.blur=Math.max(0,Math.min(1,S.blur+(e.shiftKey?-.08:.08))); flash('unschärfe '+Math.round(S.blur*100)); }
 else if(c==='KeyT'){ e.preventDefault(); S.edge=Math.max(0,Math.min(1,S.edge+(e.shiftKey?-.08:.08))); flash('kante '+Math.round(S.edge*100)); }
 else if(c==='KeyA'){ e.preventDefault(); if(e.shiftKey){ ZG.on&&zgSwell(now(),2+Math.random()*1.4); } else { S.swell=!S.swell; flash(S.swell?'der zeiger schwillt ab und zu':'der zeiger bleibt klein'); } }
-else if(c==='KeyC'){ e.preventDefault(); cocoCycle(e.shiftKey?-1:1); }
-else if(c==='KeyF'){ e.preventDefault(); cocoRec(); }
-else if(c==='KeyV'){ e.preventDefault(); cocoFlip(e.shiftKey?1:0); }
-else if(c==='KeyS'){ e.preventDefault(); cocoSkip(e.shiftKey?1:0); }
-else if(c==='KeyQ'){ e.preventDefault(); const L=[0,.2,.45,.75,1], i=L.findIndex(x=>x>=S.qc-.01); S.qc=L[(Math.max(0,i)+(e.shiftKey?L.length-1:1))%L.length]; flash('chaos '+Math.round(S.qc*100)); }
-else if(c==='KeyI'){ e.preventDefault(); S.qall=!S.qall; flash(S.qall?'quantussy durchdringt das ganze':'quantussy nur in den schleifen'); }
-else if(c==='KeyK'){ e.preventDefault(); S.kz=S.kz?0:.6; flash(S.kz?'kreuz: die schleifen hören einander':'kreuz aus'); }
-else if(c==='KeyN'){ e.preventDefault(); cocoReNoise(); }
+else if(c==='KeyC'){ e.preventDefault(); S.gd=S.gd?0:1; flash(S.gd?'gedächtnis: das bild behält, was das feld archiviert':'gedächtnis ruht'); }
+else if(c==='KeyN'){ e.preventDefault(); gdClear(); }
 else if(c==='KeyP'){ e.preventDefault(); padLearn(); }
 else if(c==='KeyW'){ e.preventDefault(); const L=[0,.25,.5,.85], i=L.indexOf(S.hof); S.hof=L[((i<0?0:i)+(e.shiftKey?3:1))%4]; flash('weiß um die zeichen '+['still','sanft','bewegt','unruhig'][L.indexOf(S.hof)]); }
 else if(['≤','≥','<','>'].includes(e.key)){ e.preventDefault(); S.farb=Math.max(0,Math.min(1,Math.round(((S.farb||0)+(e.shiftKey||e.key==='≥'||e.key==='>'?-.2:.2))*5)/5)); flash('farbe: '+farbName()); }
 else if(c==='Enter'){ e.preventDefault(); if(!e.repeat){ abStart(); AB.key=true; AB.dens=.85; } }
 else if(c==='KeyZ'){ e.preventDefault(); zgToggle(); }
-else if(c==='KeyM'){ e.preventDefault(); if(e.shiftKey){ MB.src=1-MB.src; flash('murmeln im '+(MB.src?'quantussy':'takt')); } else { MB.on=!MB.on; flash(MB.on?'murmeln':'murmeln ruhen'); } }
+else if(c==='KeyM'){ e.preventDefault(); if(e.shiftKey){ MB.src=1-MB.src; flash('murmeln im '+(MB.src?'feld':'takt')); } else { MB.on=!MB.on; flash(MB.on?'murmeln':'murmeln ruhen'); } }
 else if(c==='KeyJ'){ e.preventDefault(); if(e.shiftKey) mbLock(); else { const L=[0,.35,.7,.9]; const i=L.findIndex(x=>x>=MB.dv-.01); MB.dv=L[(Math.max(0,i)+1)%L.length]; flash('déjà vu '+Math.round(MB.dv*100)); } }
-else if(c==='KeyY'){ e.preventDefault(); S.rollz=!S.rollz; flash(S.rollz?'rollz: das fünfeck schlägt den rhythmus':'rollz aus'); }
 else if(c==='KeyO'){ e.preventDefault(); S.still=!S.still; if(!S.still) flash('hinweise zeigen sich'); else $('#hint').style.opacity=0; }
 else if(c==='ArrowUp'||c==='ArrowDown'){ e.preventDefault(); S.kon=Math.max(0,Math.min(1,S.kon+(c==='ArrowUp'?.04:-.04))); flash('kontrast '+Math.round(konC()*100)); }
 else if(c==='KeyE'){ e.preventDefault(); S.kw=S.kw?0:1; flash(S.kw?'kenogramme hellweiß':'kenogramme graphit'); }
@@ -3534,10 +3601,6 @@ function holdStart(){ const t=now(); WN.next=t; WN.until=0; HOLD.down=true; HOLD
 function holdEnd(){ if(!HOLD.down) return; HOLD.down=false; HOLD.latch=false;
 if(HOLD.on){ HOLD.on=false; WN.cur={x:HOLD.r[0],y:HOLD.r[1],w:HOLD.r[2],h:HOLD.r[3],img:HOLD.img,seed:Math.floor(Math.random()*999)}; WN.rest=1; flash('subliminal entlassen'); } }
 const SLOTS=['1','2','3','4','5','6','7','8','9','0'];
-function cocoCycle(b){ S.coco=(S.coco+(b<0?2:1))%3; flash(['schleifen aus','eine schleife','zwei schleifen'][S.coco]); }
-function cocoRec(i){ const L=i==null?COCO.c:[COCO.c[i]], on=!L[0].rec; L.forEach(c=>c.rec=on); flash((i==null?'schleifen ':'schleife '+'ab'[i]+' ')+(on?'nehmen auf':'halten fest')); }
-function cocoFlip(i){ COCO.c[i].dir*=-1; flash('schleife '+'ab'[i]+(COCO.c[i].dir<0?' rückwärts':' vorwärts')); }
-function cocoSkip(i){ COCO.c[i].r=Math.random()*CN; flash('schleife '+'ab'[i]+' springt'); }
 S.hell=.7;
 const konC=()=>Math.pow(2,((S.kon??.5)-.5)*2.4);
 const hellB=v=>v<=.7?Math.pow(v/.7,1.6):1+(v-.7)/.3*.6;
@@ -3554,24 +3617,20 @@ g.cur+=(g.v-g.cur)*Math.min(1,dt*20); const done=Math.abs(g.v-g.cur)<.0015; if(d
 NK.quiet=now()-g.t>.2; [nkCont,nkCont2,nkCont3][g.page](g.cc,g.cur); if(!NK.quiet) hintBar(g.cur); NK.quiet=false;
 NK.lv[key]=Math.max(0,Math.min(1,G[g.cc]())); if(done) delete NK.tg[key]; } }
 const l2=(x,a,n)=>Math.log2(Math.max(1e-6,x/a))/n;
-const NKG2={0:()=>l2(COCO.c[0].rate,.5,6),1:()=>l2(COCO.c[1].rate,.5,6),2:()=>COCO.c[0].fbk/.97,3:()=>COCO.c[1].fbk/.97,4:()=>COCO.c[0].mix/.9,5:()=>COCO.c[1].mix/.9,6:()=>FX.wet[2],7:()=>S.hell,
-16:()=>l2(COCO.c[0].spd,.25,4),17:()=>l2(COCO.c[1].spd,.25,4),18:()=>(COCO.c[0].ll-2)/(CN-2),19:()=>(COCO.c[1].ll-2)/(CN-2),20:()=>WK.pos,21:()=>(WK.size-16)/150,22:()=>WK.dens,23:()=>WK.tex};
-const NKN2={0:'takt a',1:'takt b',2:'überspielen a',3:'überspielen b',4:'schleife a',5:'schleife b',6:'wolken',7:'helligkeit',16:'lesen a',17:'lesen b',18:'schnitt a',19:'schnitt b',20:'wolken: zeit',21:'wolken: größe',22:'wolken: dichte',23:'wolken: textur'};
+const NKG2={6:()=>FX.wet[2],7:()=>S.hell,
+20:()=>WK.pos,21:()=>(WK.size-16)/150,22:()=>WK.dens,23:()=>WK.tex};
+const NKN2={6:'wolken',7:'helligkeit',20:'wolken: zeit',21:'wolken: größe',22:'wolken: dichte',23:'wolken: textur'};
 function nkCont2(cc,v){ const x=(a,n)=>a*Math.pow(2,v*n);
-if(cc===0||cc===1){ COCO.c[cc].rate=x(.5,6); flash('takt '+'ab'[cc]+' · schleife '+(COCO.c[cc].ll/COCO.c[cc].rate).toFixed(1)+' s'); }
-else if(cc===2||cc===3){ COCO.c[cc-2].fbk=v*.97; flash('überspielen '+'ab'[cc-2]+' '+Math.round(v*100)); }
-else if(cc===4||cc===5){ COCO.c[cc-4].mix=v*.9; if(v>.02) S.coco=Math.max(S.coco,cc-3); flash('schleife '+'ab'[cc-4]+' '+Math.round(v*100)); }
+if(cc===-1){}
 else if(cc===6){ FX.wet[2]=v; if(v>.02&&!S.grn) wkStep(2); if(v<=.02) S.grn=0; flash('wolken '+Math.round(v*100)); }
 else if(cc===7){ setHell(v); }
-else if(cc===16||cc===17){ COCO.c[cc-16].spd=x(.25,4); flash('lesen '+'ab'[cc-16]+' '+COCO.c[cc-16].spd.toFixed(2)+'×'); }
-else if(cc===18||cc===19){ const c=COCO.c[cc-18]; c.ll=2+v*(CN-2); flash('schnitt '+'ab'[cc-18]+' · '+Math.round(c.ll)+' bilder'); }
 else if(cc===20){ WK.pos=v; flash('wolken: '+(v<.15?'eben jetzt':v<.6?'kurz zurück':'weit zurück')); }
 else if(cc===21){ WK.size=16+v*150; flash('wolken: größe '+Math.round(v*100)); }
 else if(cc===22){ WK.dens=v; flash('wolken: dichte '+Math.round(v*100)); }
 else if(cc===23){ WK.tex=v; flash('wolken: '+(v<.35?'weich':v<.7?'körnig':'hart')); } }
-const NKG3={0:()=>MB.rate,1:()=>MB.jit,2:()=>MB.bias,3:()=>MB.dv,4:()=>MB.spread,5:()=>MB.steps,6:()=>S.qc,7:()=>S.hell,
-16:()=>l2(QY.f0,.02,7),17:()=>QY.spr??.5,18:()=>(MB.len-1)/15,19:()=>S.crush,20:()=>l2(WK.pitch,.5,2),21:()=>WK.spread,22:()=>MB.dur,23:()=>P.blitzdauer.v};
-const NKN3={0:'murmeln: tempo',1:'murmeln: jitter',2:'murmeln: zeichen ↔ kenogramm',3:'déjà vu',4:'streuung',5:'stufen',6:'chaos',7:'helligkeit',16:'stimmung',17:'spreizung',18:'länge',19:'körnung',20:'wolken: tonhöhe',21:'wolken: streuung',22:'murmeln: dauer',23:'blitzdauer'};
+const NKG3={0:()=>MB.rate,1:()=>MB.jit,2:()=>MB.bias,3:()=>MB.dv,4:()=>MB.spread,5:()=>MB.steps,7:()=>S.hell,
+18:()=>(MB.len-1)/15,19:()=>S.crush,20:()=>l2(WK.pitch,.5,2),21:()=>WK.spread,22:()=>MB.dur,23:()=>P.blitzdauer.v};
+const NKN3={0:'murmeln: tempo',1:'murmeln: jitter',2:'murmeln: zeichen ↔ kenogramm',3:'déjà vu',4:'streuung',5:'stufen',7:'helligkeit',18:'länge',19:'körnung',20:'wolken: tonhöhe',21:'wolken: streuung',22:'murmeln: dauer',23:'blitzdauer'};
 function nkCont3(cc,v){
 if(cc===0){ MB.rate=v; flash('murmeln: '+['zwei takte','ein takt','ein schlag','halber schlag','viertel'][Math.min(4,Math.floor(v*5))]); }
 else if(cc===1){ MB.jit=v; flash('jitter '+Math.round(v*100)); }
@@ -3579,10 +3638,7 @@ else if(cc===2){ MB.bias=v; flash('zeichen '+Math.round(v*100)+' · kenogramme '
 else if(cc===3){ MB.dv=v; flash(v>.98?'déjà vu fest':'déjà vu '+Math.round(v*100)); }
 else if(cc===4){ MB.spread=v; flash('streuung '+(v<.3?'gesammelt':v<.7?'gleich':'an die ränder')); }
 else if(cc===5){ MB.steps=v; flash(v<.03?'stufen: frei':'stufen '+Math.round(2+(1-v)*14)); }
-else if(cc===6){ S.qc=v; flash('chaos '+Math.round(v*100)); }
 else if(cc===7){ setHell(v); }
-else if(cc===16){ QY.f0=.02*Math.pow(2,v*7); flash('stimmung '+QY.f0.toFixed(2)+' hz'); }
-else if(cc===17){ QY.spr=v; const base=[1,1.37,1.81,2.33,2.97]; QY.r=base.map((r,i)=>1+(r-1)*(.15+v*2.2)); flash('spreizung '+Math.round(v*100)); }
 else if(cc===18){ MB.len=1+Math.round(v*15); flash('länge '+MB.len+' würfe'); }
 else if(cc===19){ S.crush=v; flash('körnung '+Math.round(v*100)); }
 else if(cc===20){ WK.pitch=.5*Math.pow(2,v*2); flash('wolken: tonhöhe '+WK.pitch.toFixed(2)+'×'); }
@@ -3590,11 +3646,9 @@ else if(cc===21){ WK.spread=v; flash('wolken: streuung '+Math.round(v*100)); }
 else if(cc===22){ MB.dur=v; flash('murmeln: dauer '+Math.round(v*100)); }
 else if(cc===23){ setParam('blitzdauer',v); flash('blitzdauer '+Math.round(v*100)); } }
 function nkBtn2(cc){
-const m=NK.page===1?{32:()=>cocoRec(0),48:()=>cocoFlip(0),64:()=>cocoSkip(0),33:()=>cocoRec(1),49:()=>cocoFlip(1),65:()=>cocoSkip(1),34:()=>cocoCycle(1),
-50:()=>{ S.kz=S.kz?0:.6; flash(S.kz?'kreuz: die schleifen hören einander':'kreuz aus'); },66:()=>cocoReNoise(),
+const m=NK.page===1?{34:()=>{ S.gd=S.gd?0:1; flash(S.gd?'gedächtnis':'gedächtnis ruht'); },66:()=>gdClear(),
 38:()=>{ WK.freeze=!WK.freeze; flash(WK.freeze?'wolken gefroren':'wolken fließen'); },54:()=>wkStep((S.grn+1)%4),70:()=>{ WK.pitch=[1,2,.5][([1,2,.5].indexOf(WK.pitch)+1)%3]||1; flash('wolken: tonhöhe '+WK.pitch+'×'); }}
-:{32:()=>{ MB.on=!MB.on; flash(MB.on?'murmeln':'murmeln ruhen'); },48:()=>{ MB.src=1-MB.src; flash('murmeln im '+(MB.src?'quantussy':'takt')); },64:()=>mbLock(),
-33:()=>{ S.rollz=!S.rollz; flash(S.rollz?'rollz: das fünfeck schlägt den rhythmus':'rollz aus'); },49:()=>{ S.qall=!S.qall; flash(S.qall?'quantussy durchdringt das ganze':'quantussy nur in den schleifen'); },
+:{32:()=>{ MB.on=!MB.on; flash(MB.on?'murmeln':'murmeln ruhen'); },48:()=>{ MB.src=1-MB.src; flash('murmeln im '+(MB.src?'feld':'takt')); },64:()=>mbLock(),
 65:()=>{ MB.buf=[]; MB.i=0; flash('neue würfe'); },34:()=>standbild(),50:()=>ueberlagerung(),66:()=>snapNext()};
 m[58]=()=>{ setParam('schrift',P.schrift.v-.1); txLayout(); flash('schrift '+Math.round(P.schrift.v*100)); }; m[59]=()=>{ setParam('schrift',P.schrift.v+.1); txLayout(); flash('schrift '+Math.round(P.schrift.v*100)); };
 if(!m[cc]) return false; m[cc](); return true; }
@@ -3669,11 +3723,11 @@ else if(cc===41){ tap(); }
 else if(cc===43||cc===44){ const full=SLOTS.filter(d=>SCN[d]); if(!full.length){ flash('keine szenen · ● rec hält eine'); return; }
 const i=full.indexOf(NK.scn), j=i<0?(cc===44?0:full.length-1):(i+(cc===44?1:full.length-1))%full.length; NK.scn=full[j]; sceneLoad(NK.scn); }
 else if(cc===45){ if(!NK.scn) NK.scn=SLOTS.find(d=>!SCN[d])||'1'; sceneSave(NK.scn); }
-else if(cc===46){ NK.page=(NK.page+1)%3; flash(['seite 1 · bild','seite 2 · zeit: schleifen & wolken','seite 3 · zufall: murmeln & quantussy'][NK.page]); }
+else if(cc===46){ NK.page=(NK.page+1)%3; flash(['seite 1 · bild','seite 2 · zeit: wolken','seite 3 · zufall: murmeln'][NK.page]); }
 else if(cc===58){ standbild(); }
 else if(cc===59){ ueberlagerung(); }
 nkLeds(); }
-const EFN=['schleife a scrubben','schleife b scrubben','wolken','déjà vu','flackern','licht','kante','unschärfe','rauschstoß','chaos','stau','subliminal','bewegung','kenogramm-bahn','abdruck','überlagerung'];
+const EFN=['gedächtnis','gedächtnis scrubben','wolken','déjà vu','flackern','licht','kante','unschärfe','rauschstoß','unruhe','stau','subliminal','bewegung','kenogramm-bahn','abdruck','überlagerung'];
 const EF={ldir:.5,naX:null,fbSys:0,hofX:0,blur:0,rr:new Float32Array(16).fill(2.5),wpos:null,wsz:0,sel:null,v:new Float32Array(16),tg:new Float32Array(16),latch:new Float32Array(16),sc:[null,null],tune:1,lt:0,hb:-1};
 const LP={t:{},ch:{},bmax:.06,pad:null,learn:null};
 try{ LP.pad=JSON.parse(localStorage.getItem(svStore('pads'))||'null'); }catch(e){}
@@ -3698,7 +3752,7 @@ if(LP.learn.i>=16){ LP.pad=LP.learn.map; LP.learn=null; try{ localStorage.setIte
 lpEnd(key); const i=padOf(a), T={i,p:.25+b/127*.5,gx:0,gy:0,y74:null,ch,t0:now(),deep:0};
 if(EF.latch[i]>0){ EF.latch[i]=0; T.ign=true; flash(EFN[i]+' los'); }
 else flash(EFN[i]);
-if(i<2&&COCO.made) T.base=COCO.c[i].r;
+if(i<2&&GD.made) T.base=(GD.next-1+GDN)%GDN;
 if(i===13&&!T.ign){ KM.force=true; KM.next=0; }
 if(i===14&&!T.ign){ abStart(); AB.dens=.55+b/127*.45; }
 if(i===5) EF.ldir=.5; if(i===8) EF.naX=S.na+(S.naF||0); if(i===10) EF.fbSys=0; if(i===12) EF.hofX=0;
@@ -3707,7 +3761,7 @@ if(st===0x80||st===0x90){ const T=LP.t[key]; if(T) EF.rr[T.i]=st===0x80&&b>0?1.2
 if(T&&(T.i===0||T.i===1)&&EF.latch[T.i]===0) EF.sc[T.i]=null; lpEnd(key); return; }
 const T=LP.t[st===0xA0?key:LP.ch[ch]]; if(!T||T.ign) return;
 if(st===0xE0){ const bend=((b<<7|a)-8192)/8192; LP.bmax=Math.max(LP.bmax,Math.abs(bend)); T.gx=Math.max(-1,Math.min(1,bend/LP.bmax));
-if(T.i<2&&T.base!=null) EF.sc[T.i]=T.base+T.gx*CN*.5;
+if(T.i<2&&T.base!=null) EF.sc[T.i]=T.base+T.gx*GDN*.5;
 if(T.i===9) EF.tune=Math.pow(2,T.gx*1.5);
 if(T.i===2) EF.wpos=Math.max(0,Math.min(1,.3+T.gx*.5));
 if(T.i===15) EF.sel=Math.max(0,Math.min(.999,.5+T.gx*.5));
