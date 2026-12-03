@@ -378,7 +378,7 @@ const svStateKey=svOpKey+'.state2';
 let svOpArchive=[],svOpState=null,svStorage={restored:false,saved:false,error:null};
 try{const a=JSON.parse(localStorage.getItem(svOpKey)||'[]');if(Array.isArray(a))svOpArchive=a.slice(-64).filter(e=>e&&SV_OPERATIVE.validRule(e.before)&&SV_OPERATIVE.validRule(e.after));}catch(e){svStorage.error=String(e);}
 try{svOpState=JSON.parse(localStorage.getItem(svStateKey)||'null');}catch(e){svStorage.error=String(e);svStorage.invalid=true;}
-const svEcoKey='sv.feld.v2.'+location.pathname+':'+(new URLSearchParams(location.search).get('screen')||'default');
+const svEcoKey='sv.feld.v3.'+location.pathname+':'+(new URLSearchParams(location.search).get('screen')||'default');
 let svPaired=null;try{const x=JSON.parse(localStorage.getItem(svEcoKey)||'null');if(x?.version===2&&x.core?.version===2)svPaired=x.core;}catch(_){}
 let SV_MACHINE;try{SV_MACHINE=SV_OPERATIVE.create({archive:svOpArchive,state:svPaired||svOpState});svStorage.restored=!!(svPaired||svOpState);}catch(e){svStorage.error=String(e);svStorage.invalid=true;SV_MACHINE=SV_OPERATIVE.create({archive:svOpArchive});}
 function svOpSave(){if(svStorage.invalid)return;try{localStorage.setItem(svStateKey,JSON.stringify(SV_MACHINE.checkpoint()));svStorage.saved=true;svStorage.error=null;}catch(e){svStorage.saved=false;svStorage.error=String(e);}}
@@ -635,6 +635,9 @@ return MIL.place(0);
 const cv=document.getElementById('c');
 const gl=cv.getContext('webgl2',{antialias:false,premultipliedAlpha:false});
 if(!gl){ document.body.innerHTML='<p style="color:#fff;font:14px monospace;padding:20px">webgl2 fehlt.</p>'; throw 0; }
+addEventListener('error',e=>{ try{ localStorage.setItem('sv.letzterfehler',new Date().toISOString()+' · '+String(e.message||e.error).slice(0,300)); }catch(_){}
+if(window.svOk||document.getElementById('svfehler')) return; const d=document.createElement('pre'); d.id='svfehler'; d.style.cssText='position:fixed;left:12px;bottom:12px;max-width:90vw;white-space:pre-wrap;color:#8a96a8;font:11px ui-monospace,monospace;z-index:99';
+d.textContent='sv startet nicht: '+String(e.message||e.error).slice(0,400); document.body.appendChild(d); });
 const halfOK=!!gl.getExtension('EXT_color_buffer_float')||!!gl.getExtension('EXT_color_buffer_half_float');
 const VS=`#version 300 es
 void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); gl_Position=vec4(p*2.-1.,0,1); }`;
@@ -2135,29 +2138,31 @@ the umsetzung bends the code toward the past: a port can come to read the archiv
 const ECO={level:[.5,.5,.5,.5,.5,.55,.5,1]};
 function ecoHaushalt(){ const k=S.ein?EIN.klima:0, L=ECO.level; L[0]=.5+k*.5; L[1]=.5-k*.6; L[2]=.5+k*.6; L[4]=.5+k*.3; L[5]=.55+k*.6; }
 const ecClamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const lastOf=a=>a&&a.length?a[a.length-1]:undefined;
 const ecH=(a,b)=>(Math.imul(a+1,2654435761)^Math.imul(b+1,1597334677))>>>0;
 const RING={F:'C',C:'I',I:'U',U:'F'};
 function ecRule(table=F_READ){ const p=[[1,3],[1,2,3],[0,1,3],[0,1,3],[0,1,2,3]]; return SV_OPERATIVE.normalize({domain:'space',table:table.map((v,i)=>p[i].includes(v)?v:i===1&&v===0?1:3),schema:7}); }
 function ecRecord(s,kind,data={}){ const e={id:++s.eid,time:s.T,kind,...data}; s.journal.push(e); s.counts[kind]=(s.counts[kind]||0)+1; if(s.journal.length>384) s.journal.shift(); return e; }
 function ecAttach(s,l){ if(l.uid) return l; l.uid=++s.lid; l.clock=0; l.rev=0; l.activity=0; l.read=F_READ.slice(); l.lastExchange=0; l.core=null; l.spec=ecRule(l.rule||F_READ); l.rule=l.spec.table.slice(); l.role=l.p; l.lastRole=-100; l.readRefusals=[0,0,0,0,0]; l.rot=0;
-l.dirs??=3; l.fw??=1; l.bel??={}; l.big??={}; l.dens??=.35; l.ord??=l.uid%4; l.life??=28; l.lag??=3; l.reread??=-9; return l; }
+const d={dirs:3,fw:1,dens:.35,ord:l.uid%4,life:28,lag:3,reread:-9}; for(const k in d) if(l[k]==null) l[k]=d[k]; if(!l.bel) l.bel={}; if(!l.big) l.big={}; return l; }
 function ecChange(s,l,program,origin){ const r=SV_OPERATIVE.apply(program,l.spec); if(!r||!ecFrameAvailable(s,r)||JSON.stringify(r)===JSON.stringify(l.spec)) return false;
 l.spec=r; l.rule=r.table.slice(); l.rev++; ecRecord(s,'regel',{locus:l.uid,origin,program,table:l.rule.slice()}); return true; }
 function ecHistory(s,path,root=null){ if(!path.length) return root||{v:s.v};
 const all=s.arch.concat(s.branches), find=id=>all.find(e=>e.id===id); let e=root;
-for(const bit of path){ if(!e) e=bit===0?s.arch.at(-1):s.branches.at(-1); else e=find(bit===0?e.parent:e.secondary); if(!e) return null; }
+for(const bit of path){ if(!e) e=bit===0?lastOf(s.arch):lastOf(s.branches); else e=find(bit===0?e.parent:e.secondary); if(!e) return null; }
 return e; }
 function ecFrameAvailable(s,r,root=null){ return r.frame.every(p=>ecHistory(s,p.path,root)); }
 function ecWindow(s,l,i,vals=s.v,root=null){ const n=s.v.length, x=i%s.cols, y=i/s.cols|0;
 return l.spec.frame.map(p=>{ const a=p.edges.find(e=>e[0]===i), j=a?a[1]:fI(s,x+p.shift,y), e=p.path.length?ecHistory(s,p.path,root):{v:vals}; return !e?undefined:j<0||j>=n?-1:e.v[j]; }); }
 function ecRead(s,l,i,vals=s.v,root=null){ const w=ecWindow(s,l,i,vals,root); if(w.some(v=>v===undefined)) return {w,v:vals[i],unresolved:true}; if(w.every(v=>v<0)) return {w,v:-1};
 const g=SV_OPERATIVE.pattern(...w), ch=l.spec.table[g]; return {w,g,ch,v:ch===3?fFresh(s,w.filter(v=>v>=0)):w[ch]}; }
-function ecBranch(s,E,v,kind,origin){ const b={id:++s.snapN,parent:E.id,secondary:s.branches.at(-1)?.id??null,T:s.T,v:Int16Array.from(v),md:-1,kind,origin}; s.branches.push(b); if(s.branches.length>32) s.branches.shift(); ecRecord(s,kind,{parent:E.id,branch:b.id,origin}); return b; }
+function ecBranch(s,E,v,kind,origin){ const b={id:++s.snapN,parent:E.id,secondary:lastOf(s.branches)?.id??null,T:s.T,v:Int16Array.from(v),md:-1,kind,origin}; s.branches.push(b); if(s.branches.length>32) s.branches.shift(); ecRecord(s,kind,{parent:E.id,branch:b.id,origin}); return b; }
 function ecMemory(s,l){ const A=s.arch, E=A.length>l.lag?A[A.length-1-l.lag]:null; if(!E) return null; let b=null; for(const x of s.branches) if(x.parent===E.id&&(!b||x.id>b.id)) b=x; return b||E; }
 function ecCodeAt(s,i){ const ls=FP.map(p=>fLoc(s,p,i)).filter(l=>l&&l.role==='C'); return ls.find(l=>l.p==='C')||ls[0]||fLoc(s,'C',i); }
 function ecPolicy(s,i){ return s.contracts[i]||(s.contracts[i]={mode:0,rev:0,score:0,open:true,conflicts:0,owner:null,closedT:0}); }
-function ecExchangeRole(s,a,b,cell){ if(!a||!b||a===b||a.role===b.role||s.T-a.lastRole<20||s.T-b.lastRole<20||ECO.level[5]<.25) return false;
+function ecExchangeRole(s,a,b,cell){ if(!a||!b||a===b||a.role===b.role||a.swap||b.swap||s.T-a.lastRole<20||s.T-b.lastRole<20||ECO.level[5]<.25) return false;
 const before=[a.role,b.role]; [a.role,b.role]=[b.role,a.role]; a.lastRole=b.lastRole=s.T; a.rev++; b.rev++; a.last=b.last='';
+const back=60+ecH(a.uid,b.uid)%40; a.swap={with:b.uid,at:s.T,back}; b.swap={with:a.uid,at:s.T,back};
 ecRecord(s,'umtausch-rollen',{cell,loci:[a.uid,b.uid],before,after:[a.role,b.role]}); fEvent(s,'umtausch',cell,''); return true; }
 function ecConflict(s,i,os){ const distinct=[...new Map(os.map(o=>[o.l.uid,o.l])).values()];
 for(const l of distinct){ if(l.role!=='C') continue; const w=ecWindow(s,l,i); if(w.some(v=>v===undefined)||w.every(v=>v<0)) continue; const g=SV_OPERATIVE.pattern(...w); l.readRefusals[g]++;
@@ -2174,7 +2179,10 @@ if(prev.role==='C'&&m.g!=null) ecRevise(s,prev,m.g,i);
 if(prev.role===l.role) return; const id=prev.uid<l.uid?prev.uid+':'+l.uid:l.uid+':'+prev.uid;
 if(!s.pairs[id]){ const ks=Object.keys(s.pairs); if(ks.length>=128) delete s.pairs[ks[0]]; }
 const h=s.pairs[id]||(s.pairs[id]={count:0,last:-100}); h.count++; if(h.count>=3&&s.T-h.last>25&&ecExchangeRole(s,prev,l,i)){ h.count=0; h.last=s.T; } }
-function ecLocal(s,l,cells){ l.clock++; l.activity=s.T; if(l.clock%4!==0||ECO.level[5]<.05) return;
+function ecReturn(s,l){ const w=l.swap; if(!w||s.T-w.at<w.back) return; const o=ecLocus(s,w.with); l.swap=null;
+if(o&&o.swap&&o.swap.with===l.uid){ o.swap=null; const r=o.role; o.role=l.role; l.role=r; o.rev++; o.last=''; o.lastRole=s.T; }
+if(!o) l.role=l.p; l.rev++; l.last=''; l.lastRole=s.T; ecRecord(s,'rücktausch',{locus:l.uid,role:l.role}); }
+function ecLocal(s,l,cells){ ecReturn(s,l); l.clock++; l.activity=s.T; if(l.clock%4!==0||ECO.level[5]<.05) return;
 const mark=cells.filter(i=>s.v[i]>=0), i=mark.find(j=>mark.some(k=>k!==j&&s.v[k]===s.v[j]&&Math.abs(k-j)>1)); if(i===undefined) return;
 const j=mark.find(k=>k!==i&&s.v[k]===s.v[i]&&Math.abs(k-i)>1), target=ecCodeAt(s,i), pol=ecPolicy(s,i); if(!target||!pol.open||i>=256||j>=256) return;
 const port=(Math.floor(l.clock/4)%2)*2;
@@ -2276,7 +2284,7 @@ function fUms(s,l,cells,O){ const A=s.arch, past=ecMemory(s,l); let n=0;
 for(const i of cells){ const v=s.v[i]; if(v<0) continue; const m=s.ins[i];
 const ok=past&&past.v[i]===v; if(ok) m.conf=s.T;
 if(s.T-m.org<3) m.conf=s.T;
-const life=l.life*(.6+ECO.level[1]*.8), age=s.T-m.born, unconf=past&&!ok&&age>life*(s.T-m.org<3?1:.25);
+const sp=Math.max(0,1-s.dens/.14), life=l.life*(.6+ECO.level[1]*.8)*(1+2*sp), age=s.T-m.born, unconf=past&&!ok&&age>life*(s.T-m.org<3?1:.25+.75*sp);
 if(n<4&&(unconf||s.T-Math.max(m.born,m.conf)>life||age>life*2.5)){ O.push({i,v:-1,p:'U',l,op:'verwittern',src:-1}); n++; } }
 if(s.T-l.reread>2+6*(1-ECO.level[4])&&A.length>5){ const sig=fCanon(s,cells); let best=-1, bs=.8;
 for(let e=A.length-4;e>=0;e--){ const o=fCanon(s,cells,A[e].v); let q=0; for(let c=0;c<sig.length;c++) if(sig[c]===o[c]) q++; q/=Math.max(1,sig.length); if(q>bs){ bs=q; best=e; } }
@@ -2323,7 +2331,7 @@ if(ch) fTerr(s,p);
 const has=new Set(s.terr[p]); let gone=false; for(let k=L.length-1;k>=0&&L.length>1;k--) if(!has.has(k)){ L.splice(k,1); gone=true; }
 if(gone) fTerr(s,p); } }
 /* archive and organisations */
-function fSnap(s){ const E={id:++s.snapN,parent:s.arch.at(-1)?.id??null,secondary:s.branches.at(-1)?.id??null,T:s.T,v:Int16Array.from(s.v),md:-1}; s.arch.push(E); if(s.arch.length>32) s.arch.shift();
+function fSnap(s){ const E={id:++s.snapN,parent:lastOf(s.arch)?.id??null,secondary:lastOf(s.branches)?.id??null,T:s.T,v:Int16Array.from(s.v),md:-1}; s.arch.push(E); if(s.arch.length>32) s.arch.shift();
 if(!FELD.silent&&s===FELD.s){ feldBand(E,true); gdSnap(E); } fOrgs(s); }
 function fOrgs(s){ const seen=new Map();
 for(let i=0;i<s.v.length;i++){ if(s.v[i]<0) continue; const x=i%s.cols, y=i/s.cols|0, cells=[]; let marks=0;
@@ -2353,19 +2361,18 @@ function fStep(s,dt){ s.T+=dt; s.used=fUsed(s); s.dens=fCount(s)/s.v.length; con
 for(const p of FP){ if(s.knock===p) continue; const L=s.loci[p];
 for(let k=0;k<L.length;k++){ const l=L[k]; if(s.T<l.next) continue; let cells=fCells(s,p,k); if(!cells.length) continue;
 const role=l.role||p; let sig=fCanon(s,cells)+'|'+role+'|'+l.rev+'|'+cells.map(i=>s.contracts[i]?s.contracts[i].rev:0).join(',');
-if(role==='U'){ const E=ecMemory(s,l); if(E) sig+='|'+fCanon(s,cells,E.v);
-if(cells.some(i=>s.v[i]>=0&&(s.T-Math.max(s.ins[i].born,s.ins[i].conf)>l.life||s.T-s.ins[i].born>l.life*2.5))) sig+='!'+Math.floor(s.T); }
+if(role==='U'){ if(cells.some(i=>s.v[i]>=0&&(s.T-Math.max(s.ins[i].born,s.ins[i].conf)>l.life||s.T-s.ins[i].born>l.life*2.5))) sig+='!'+Math.floor(s.T); }
 if(sig===l.last) continue;
 l.last=sig; l.next=s.T+l.per; s.st.tick[role]++; ecLocal(s,l,cells);
 if(s===FELD.s&&!FELD.silent&&FN.ep) for(const i of cells) FN.ep[i]=(FN.ep[i]+1)&255;
 if(cells.length%2){ l.rot=((l.rot||0)+1)%cells.length; if(l.rot) cells=cells.slice(l.rot).concat(cells.slice(0,l.rot)); }
-{ const m=fLoc(s,RING[p],cells[0]); if(m&&m.next>s.T) m.next=s.T+(m.next-s.T)*.6; }
+{ const m=fLoc(s,RING[p],cells[0]); if(m&&m.next>s.T) m.next=s.T+(m.next-s.T)*.75; }
 if(role==='F') fForm(s,l,cells,O); else if(role==='I') fInhalt(s,l,cells,O); else if(role==='C') fCode(s,l,cells,O); else { fUms(s,l,cells,O); uT=true; } } }
 if(O.length) fResolve(s,O);
 fBreathe(s);
 if(uT&&s.T-s.lastSnap>=1.2){ s.lastSnap=s.T; fSnap(s); }
 const nm=fCount(s); if(nm>=10) s.emptySince=null; else if(s.emptySince==null) s.emptySince=s.T;
-if(nm<10&&s.T-s.emptySince>(nm?25:60)&&s.T-s.lastSeed>3){ s.lastSeed=s.T; fSeed(s); }
+if(nm<10&&s.T-s.emptySince>(nm?8:20)&&s.T-s.lastSeed>3){ s.lastSeed=s.T; fSeed(s); }
 s.st.steps++; }
 function fMake(cols,rows,seed){ const s={cols,rows,seed:seed|0,T:0,v:new Int16Array(cols*rows).fill(-1),ins:Array(cols*rows).fill(null),nid:1,snapN:0,lid:0,eid:0,journal:[],counts:{},branches:[],contracts:{},pairs:{},emptySince:null,
 loci:{F:[],I:[],C:[],U:[]},terr:{},arch:[],orgs:new Map(),lastSnap:-9,lastSeed:-9,knock:null,
@@ -2388,10 +2395,11 @@ if(cur<0){ FN.d[i]=o.op==='verwerfung'?.9:.14; r(); return; }
 if(cur!==o.v){ FN.d[i]=Math.max(.18,FN.d[i]*.6); r(); return; }
 FN.d[i]*=.9; }
 function fnBase(){ return Math.max(.06,Math.min(.92,.18+(S.noiseSmooth||0)*2.2+(S.ein?EIN.klima:0)+EF.v[9]*.4)); }
-function fnTick(s,dt){ if(!FN.d||FN.cols!==s.cols||FN.rows!==s.rows) fnInit(s); const b=fnBase(), k=1-Math.exp(-dt/6);
+function fnTick(s,dt){
+if(!FN.d||FN.cols!==s.cols||FN.rows!==s.rows) fnInit(s); const b=fnBase(), k=1-Math.exp(-dt/6);
 for(let i=0;i<FN.d.length;i++){ const v=s.v[i], m=s.ins[i];
 FN.d[i]=Math.max(0,Math.min(1,FN.d[i]+((v<0?b:b*.35)-FN.d[i])*k+(Math.random()-.5)*Math.sqrt(dt)*b*.55));
-if(v<0){ if(FN.d[i]>.55&&s.dens<.42&&Math.random()<(FN.d[i]-.55)*dt*1.2){ const x=i%s.cols,y=i/s.cols|0, ex=[fV(s,x-1,y),fV(s,x+1,y),fV(s,x,y-1),fV(s,x,y+1)].filter(u=>u>=0);
+if(v<0){ const th=.55-.22*Math.max(0,1-s.dens/.14); if(FN.d[i]>th&&s.dens<.42&&Math.random()<(FN.d[i]-th)*dt*1.2){ const x=i%s.cols,y=i/s.cols|0, ex=[fV(s,x-1,y),fV(s,x+1,y),fV(s,x,y-1),fV(s,x,y+1)].filter(u=>u>=0);
 fApply(s,i,{v:fFresh(s,ex),p:'',op:'rauschen',src:-1}); fEvent(s,'rauschen',i,''); } }
 else if(m&&FN.d[i]>.7) m.conf-=dt*(FN.d[i]-.7)*5; } }
 function fnUniforms(){ const on=FELD.a>.002&&FN.d&&FELD.s;
@@ -2462,7 +2470,7 @@ e.preventDefault(); if(e.altKey||e.repeat&&k.length===1) return true;
 if(k.length===1&&/\p{L}/u.test(k)){ einType(k.toLowerCase()); return true; }
 if(k===' '||k==='Enter'){ einWrite(); return true; }
 if(k==='Backspace'){ EIN.word=EIN.word.slice(0,-1); EIN.wordT=einNow(); if(EIN.word) flash(EIN.word+' · '+einKg(EIN.word)); return true; }
-if(k==='ArrowUp'||k==='ArrowDown'){ setHell(S.hell+(k==='ArrowUp'?.025:-.025)); return true; }
+if(k==='ArrowUp'||k==='ArrowDown'){ setHell(Math.max(.3,Math.min(.92,S.hell+(k==='ArrowUp'?.025:-.025)))); return true; }
 if(k==='ArrowLeft'||k==='ArrowRight'){ S.kon=Math.max(0,Math.min(1,S.kon+(k==='ArrowRight'?.04:-.04))); flash('kontrast '+Math.round(konC()*100)); return true; }
 return true; }
 function einTick(dt){ if(!S.ein) return;
@@ -2585,9 +2593,14 @@ s.v=Int16Array.from(s.v); for(const e of [...s.arch,...s.branches]){ e.v=Int16Ar
 s.terr={}; for(const p of FP) fTerr(s,p); s.used=fUsed(s); s.knock=null; return s; }
 function ecoSave(){ const s=FELD.s; if(!s||FELD.silent) return; try{ const x=ecoPack(s); x.core=SV_MACHINE.checkpoint(); if(FN.d&&FN.d.length===s.v.length) x.noise={d:Array.from(FN.d,v=>+v.toFixed(3)),ep:Array.from(FN.ep)}; x.klima=EIN.klimaZ; localStorage.setItem(svEcoKey,JSON.stringify(x)); FELD.saved=true; }catch(e){ FELD.saveError=String(e); } }
 setInterval(ecoSave,30000); addEventListener('pagehide',ecoSave);
+function feldFehler(e){ const w=performance.now(); FELD.err=(FELD.err||[]).filter(x=>w-x<10000); FELD.err.push(w);
+try{ localStorage.setItem('sv.letzterfehler',new Date().toISOString()+' · feld · '+String(e&&e.message||e).slice(0,300)); }catch(_){}
+if(FELD.err.length>=3){ FELD.err=[]; try{ localStorage.removeItem(svEcoKey); }catch(_){} FELD.s=null; FELD.tried=true; if(!ROLE.gal) flash('feld neu begonnen: '+String(e&&e.message||e).slice(0,60)); } }
+function feldGesund(){ if(FELD.boot&&performance.now()-FELD.boot>20000){ FELD.boot=0; try{ localStorage.removeItem(svEcoKey+'.boot'); }catch(_){} } }
 function feldInit(){ const port=H>W*1.15, cs=port?W/9:H/9, cols=port?9:Math.max(7,Math.round(W/cs)), rows=port?Math.max(9,Math.round(H/cs)):9;
 FELD.cs=cs; FELD.x0=(W-cols*cs)/2; FELD.y0=(H-rows*cs)/2; FELD.key=W+'x'+H; FELD.ghosts=[];
-let x=null, r=null; if(!FELD.tried){ FELD.tried=true; try{ x=JSON.parse(localStorage.getItem(svEcoKey)||'null'); r=ecoUnpack(x,cols,rows); }catch(e){ r=null; } }
+let x=null, r=null; if(!FELD.tried){ FELD.tried=true; try{ if(localStorage.getItem(svEcoKey+'.boot')){ localStorage.removeItem(svEcoKey); localStorage.removeItem(svEcoKey+'.boot'); }
+x=JSON.parse(localStorage.getItem(svEcoKey)||'null'); r=ecoUnpack(x,cols,rows); if(r){ localStorage.setItem(svEcoKey+'.boot','1'); FELD.boot=performance.now(); } }catch(e){ r=null; } }
 FELD.s=r||fMake(cols,rows,(Math.random()*1e9)|0); FELD.restored=!!r; FELD.flowH=new Float32Array(rows); FELD.flowV=new Float32Array(cols); FELD.flog=[]; fnInit(FELD.s);
 if(r){ if(x.noise&&x.noise.d?.length===FN.d.length){ FN.d.set(x.noise.d); FN.ep.set(x.noise.ep); } if(Number.isFinite(x.klima)) EIN.klima=EIN.klimaZ=Math.max(-.3,Math.min(.45,x.klima));
 for(const o of r.orgs.values()) if(o.est&&o.cells.length&&r.v[o.cells[0]]>=0) feldOrgBegin(r,o); } }
@@ -2600,7 +2613,7 @@ const s=FELD.s;
 for(const v of voices){ if(v.feld||v.typed||v.edge||v.t0<=FELD.lastVoice) continue; const x=Math.floor((v.x-FELD.x0)/FELD.cs), y=s.rows-1-Math.floor((v.y-FELD.y0)/FELD.cs), i=fI(s,x,y);
 if(i>=0&&s.v[i]<0&&Math.random()<.5){ const ex=[fV(s,x-1,y),fV(s,x+1,y),fV(s,x,y-1),fV(s,x,y+1)].filter(u=>u>=0); fApply(s,i,{v:fFresh(s,ex),p:'',op:'umwelt',src:-1}); fEvent(s,'umwelt',i,''); } }
 FELD.lastVoice=Math.max(FELD.lastVoice,...voices.map(v=>v.t0),FELD.lastVoice);
-ecoHaushalt(); fnTick(s,dt);
+feldGesund(); ecoHaushalt(); fnTick(s,dt);
 fStep(s,S.ein?dt*(1+EIN.klima*1.4):dt);
 const dk=Math.exp(-dt/5); for(const a of [FELD.flowH,FELD.flowV]) for(let j=0;j<a.length;j++) a[j]*=dk;
 FELD.ghosts=FELD.ghosts.filter(g=>s.T-g.t0<1.8); }
@@ -2685,11 +2698,11 @@ window.svOperativeHeld=()=>HALT.hold||performance.now()<HALT.until;
 function haltDown(){ if(HALT.hold) return; HALT.hold=true; HALT.down=performance.now(); flash('halten'); }
 function haltUp(){ if(!HALT.hold) return; HALT.hold=false; if(performance.now()-HALT.down<260) HALT.until=performance.now()+60000/bpm()*4; }
 function loop(){
-requestAnimationFrame(loop); WD.f=performance.now();
+requestAnimationFrame(loop); WD.f=performance.now(); if(!window.svOk&&S.frameN>3){ window.svOk=1; const d=document.getElementById('svfehler'); if(d) d.remove(); }
 const pn=performance.now(), fps=15+Math.round(P.bildrate.v*45);
 if(pn-lastFrameP<1000/fps-2) return; lastFrameP=pn;
 if(HALT.hold||performance.now()<HALT.until) return;
-resize(); const t=now(); MIL.step(t); patchPre(); genStep(t); orgLayers(t); edgeTick(t); { const fdt=Math.min(.1,Math.max(0,t-(FELD.lt||t))); einTick(fdt); feldTick(t,fdt); pulsTick(t,fdt); } FELD.lt=t; patchTick(t); plasticSession(); LFO.tick(); freeTick(t); efTick(t); { const dt=Math.min(.1,t-(TK.lt||t)); TK.lt=t; tkTick(t,dt); tkDraw(t); }
+resize(); const t=now(); MIL.step(t); patchPre(); genStep(t); orgLayers(t); edgeTick(t); { const fdt=Math.min(.1,Math.max(0,t-(FELD.lt||t))); try{ einTick(fdt); feldTick(t,fdt); pulsTick(t,fdt); }catch(e){ feldFehler(e); } } FELD.lt=t; patchTick(t); plasticSession(); LFO.tick(); freeTick(t); efTick(t); { const dt=Math.min(.1,t-(TK.lt||t)); TK.lt=t; tkTick(t,dt); tkDraw(t); }
 if(TX.lines.flat().length && t-TX.last>40){ TX.lines.flat().forEach(c=>c&&release(c)); TX.lines=[[]]; }
 const dtK=Math.min(.1,t-(KT.lt||t)); KT.lt=t;
 if(P.pk.v>0){ if(S.mode===8) ktTick(t,dtK); else kmTick(t,dtK); }
@@ -3854,12 +3867,12 @@ cv.dispatchEvent(new PointerEvent(m.ty,{...p,button:m.b,buttons:m.bs,pointerId:m
 /* ---------- betrieb: die galerie läuft tage allein — sie hält den bildschirm wach und fängt sich selbst ---------- */
 const WD={f:performance.now(),err:[],boot:Date.now()};
 function svNeustart(grund){ try{ sessionStorage.setItem('sv.neustart',grund+' · '+new Date().toISOString()); }catch(e){} location.reload(); }
+cv.addEventListener('webglcontextlost',e=>{ e.preventDefault(); try{ ecoSave(); }catch(_){} setTimeout(()=>svNeustart('grafik'),2000); });
 if(ROLE.gal){
 let lock=null; const wach=async()=>{ try{ if(document.visibilityState==='visible'&&navigator.wakeLock) lock=await navigator.wakeLock.request('screen'); }catch(e){} };
 wach(); document.addEventListener('visibilitychange',wach); setInterval(()=>{ if(!lock||lock.released) wach(); },60000);
 const tot=e=>{ WD.err.push(Date.now()); WD.err=WD.err.filter(x=>Date.now()-x<60000); if(WD.err.length>=20) svNeustart('fehler'); };
 addEventListener('error',tot); addEventListener('unhandledrejection',tot);
-cv.addEventListener('webglcontextlost',e=>{ e.preventDefault(); setTimeout(()=>svNeustart('grafik'),2000); });
 setInterval(()=>{ if(document.visibilityState==='visible'&&performance.now()-WD.f>15000) svNeustart('stillstand'); },5000);
 setInterval(()=>{ const d=new Date(); if(Date.now()-WD.boot>6*3600e3&&d.getHours()===4&&d.getMinutes()<10) svNeustart('nacht'); },60000);
 }
