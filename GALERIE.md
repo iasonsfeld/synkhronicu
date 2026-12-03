@@ -21,4 +21,4 @@ kiosk beenden: alt+f4 (windows) oder cmd+q (mac).
 - verbindet sich nach netzausfall von selbst wieder
 
 ## ohne steuerung
-ist niemand verbunden, ist das bild still oder läuft generativ — das legt der admin fest (F7).
+ist niemand verbunden, ist das bild still oder läuft generativ — das legt die steuerung fest.
