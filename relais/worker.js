@@ -29,6 +29,7 @@ export class Raum {
     const z = await this.ctx.storage.get('zustand');
     pair[1].send(JSON.stringify({ t: 'admin', da: this.admins() > 0 }));
     if (z) pair[1].send(z);
+    this.info();                                // alle sehen, wie viele zuschauen
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -41,7 +42,7 @@ export class Raum {
     }
   }
   info(ohne) { const t = JSON.stringify({ t: 'info', galerien: this.galerien(ohne) });
-    for (const w of this.ctx.getWebSockets()) if ((w.deserializeAttachment() || {}).admin) try { w.send(t); } catch (e) {} }
+    for (const w of this.ctx.getWebSockets()) if (w !== ohne) try { w.send(t); } catch (e) {} }
 
   async webSocketMessage(ws, msg) {
     if (typeof msg !== 'string' || msg.length > 512 * 1024) return;
