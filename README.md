@@ -2,7 +2,7 @@
 
 visueller synthesizer.
 
-ohne verbundene steuerung ist das bild still oder läuft generativ.
+das bild läuft immer generativ. angehalten werden kann es nur von hand, solange jemand anwesend ist.
 
 ## relais
 
