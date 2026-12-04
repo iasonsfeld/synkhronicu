@@ -41,7 +41,7 @@ export class Raum {
       try { w.send(text); } catch (e) {}
     }
   }
-  info(ohne) { const t = JSON.stringify({ t: 'info', galerien: this.galerien(ohne) });
+  info(ohne) { const t = JSON.stringify({ t: 'info', galerien: this.ctx.getWebSockets().filter(w => w !== ohne).length });   // alle: zuschauer & steuerung
     for (const w of this.ctx.getWebSockets()) if (w !== ohne) try { w.send(t); } catch (e) {} }
 
   async webSocketMessage(ws, msg) {
