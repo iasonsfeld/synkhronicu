@@ -68,14 +68,6 @@ export class Raum {
       }
       return;
     }
-    // gaben: anyone may give one of the signs (just its number), at most one every 4 s per connection; all receive it
-    if (m.t === 'gabe') {
-      const z = m.z | 0, now = Date.now();
-      if (!(z >= 0 && z < 256) || now - (att.g || 0) < 4000) return;
-      att.g = now; ws.serializeAttachment(att);
-      this.an(JSON.stringify({ t: 'gabe', z, n: String(m.n || '').slice(0, 16) }), false);
-      return;
-    }
     if (!att.admin) return;                    // alles andere nur vom admin
     if (m.t === 'zustand') { await this.ctx.storage.put('zustand', msg); this.an(msg); }
     else if (m.t === 'szene' || m.t === 'ev' || m.t === 'mal' || m.t === 'zeichnung') this.an(msg);   // spiel des admins: nur weiterreichen, nicht speichern
